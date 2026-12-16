@@ -24,6 +24,7 @@ export async function develop(
   text: string,
   control: Controls,
 ) {
+  if (!process.env.MANAGER_URL) throw Error();
   const { signal, emit } = control;
   sqlite
     .prepare(

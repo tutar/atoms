@@ -1,4 +1,4 @@
-import { taskRoutes } from "./tasks.ts";
+import { taskRoutes, type TaskServices } from "./tasks.ts";
 import { runtimeRoutes } from "./runtime.ts";
 import Fastify, { type FastifyRequest, type FastifyReply } from "fastify";
 import cookie from "@fastify/cookie";
@@ -9,6 +9,7 @@ import type { Demo } from "@atoms/shared";
 type Database = ReturnType<typeof openDatabase>;
 declare module "fastify" {
   interface FastifyInstance extends Database {
+    exhaustTask: (id: string) => void;
     requireDemo: (
       request: FastifyRequest,
       reply: FastifyReply,
@@ -31,7 +32,8 @@ const fields = {
 };
 export function buildApp({
   dbPath = process.env.DB_PATH ?? "atoms.sqlite",
-} = {}) {
+  services,
+}: { dbPath?: string; services?: TaskServices } = {}) {
   const app = Fastify();
   const { db, sqlite } = openDatabase(dbPath);
   app.decorate("db", db).decorate("sqlite", sqlite);
@@ -130,6 +132,6 @@ export function buildApp({
     },
   );
   runtimeRoutes(app);
-  taskRoutes(app);
+  taskRoutes(app, services);
   return app;
 }

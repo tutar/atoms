@@ -43,11 +43,27 @@ const mock = createServer(async (req, res) => {
     b.model !== "mock-model"
   )
     return res.writeHead(400).end();
-  let n = b.messages.filter((x) => x.role === "tool").length;
-  if (n === 3 && !JSON.stringify(b.messages).includes("green")) n = 20;
-  if (n === 5) n = JSON.stringify(b.messages).includes("pause") ? 0 : 20;
+  const messages = JSON.stringify(b.messages);
+  const exhaust = messages.includes("TEST_BUDGET");
   const aux = !b.tools?.length;
-  const [name, input] = aux ? [] : (steps[n++] ?? []);
+  let n = b.messages.filter((x) => x.role === "tool").length;
+  let actions = steps;
+  if (messages.includes("TEST_RENDER")) {
+    const blank = "<div></div>";
+    const broken = "Oops<script>throw Error()</script>";
+    actions = [["write", { filePath, content: blank }], steps[2]];
+    if (messages.includes("页面白屏"))
+      actions.push(["edit", { filePath, oldString: blank, newString: broken }]);
+    if (messages.includes("首次渲染异常"))
+      actions.push([
+        "edit",
+        { filePath, oldString: broken, newString: "Fixed" },
+      ]);
+  } else {
+    if (n === 3 && !messages.includes("green")) n = 20;
+    if (n === 5) n = messages.includes("pause") ? 0 : 20;
+  }
+  const [name, input] = aux ? [] : (actions[n++] ?? []);
   const data = name
     ? {
         tool_calls: [
@@ -67,24 +83,28 @@ const mock = createServer(async (req, res) => {
     object: "chat.completion.chunk",
     choices: [{ index: 0, delta, finish_reason }],
     ...(finish_reason
-      ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }
+      ? {
+          usage: {
+            prompt_tokens: exhaust ? 1000 : 10,
+            completion_tokens: 5,
+            total_tokens: exhaust ? 1005 : 15,
+          },
+        }
       : {}),
   });
   if (!b.stream)
-    return res
-      .writeHead(200, { "Content-Type": "application/json" })
-      .end(
-        JSON.stringify({
-          object: "chat.completion",
-          choices: [
-            {
-              index: 0,
-              message: { role: "assistant", ...data },
-              finish_reason: "stop",
-            },
-          ],
-        }),
-      );
+    return res.writeHead(200, { "Content-Type": "application/json" }).end(
+      JSON.stringify({
+        object: "chat.completion",
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", ...data },
+            finish_reason: "stop",
+          },
+        ],
+      }),
+    );
   res.writeHead(200, { "Content-Type": "text/event-stream" });
   for (const c of [
     stream({ role: "assistant", ...data }),

@@ -1,13 +1,26 @@
 services:
+  verifier:
+    networks: [verification, rendering]
+    build:
+      context: .
+      target: verifier
+    init: true
+    mem_limit: 1g
   api:
-    depends_on: [manager]
+    networks:
+      default:
+        aliases: [platform-api]
+      verification: {}
+    depends_on: [manager, verifier]
     environment:
       ATOMS_FIXTURES: ${ATOMS_FIXTURES:-0}
       MODEL_BASE_URL: ${MODEL_BASE_URL:-}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
       MODEL_ID: ${MODEL_ID:-}
       MANAGER_URL: http://manager:3001
-      API_HOST: api
+      TASK_TOKEN_BUDGET: ${TASK_TOKEN_BUDGET:-0}
+      VERIFIER_URL: http://verifier:3003
+      API_HOST: platform-api
     build:
       context: .
       target: api
@@ -27,6 +40,7 @@ services:
     network_mode: none
     command: ["true"]
   web:
+    networks: [default, rendering]
     build:
       context: .
       target: web
@@ -36,3 +50,8 @@ services:
       - "127.0.0.1:${PORT:-8080}:80"
 volumes:
   platform:
+networks:
+  verification:
+    internal: true
+  rendering:
+    internal: true

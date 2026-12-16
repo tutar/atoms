@@ -52,6 +52,15 @@ export function openDatabase(path: string) {
  CREATE INDEX IF NOT EXISTS by_task ON model_usage(task_id);
  CREATE INDEX IF NOT EXISTS recent ON demos(owner_id, updated_at DESC);
  `);
+  const columns = sqlite.prepare("PRAGMA table_info(generation_tasks)").all();
+  for (const [name, type] of Object.entries({
+    elapsed_ms: "INTEGER NOT NULL DEFAULT 0",
+    repairs: "INTEGER NOT NULL DEFAULT 0",
+    reason: "TEXT",
+  })) {
+    if (!columns.some((col) => col.name === name))
+      sqlite.exec(`ALTER TABLE generation_tasks ADD COLUMN ${name} ${type}`);
+  }
   // Drizzle maps positional values from the native Node SQLite driver.
   const db = drizzle(async (sql, params, method) => {
     const stmt = sqlite.prepare(sql);

@@ -30,3 +30,10 @@ COPY --from=frontend /atoms/apps/web/dist /srv
 FROM workspace AS manager
 COPY apps/sandbox-manager/src apps/sandbox-manager/src
 CMD ["node","--import","tsx","apps/sandbox-manager/src/server.ts"]
+
+FROM workspace AS verifier
+RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-noto-cjk && rm -rf /var/lib/apt/lists/*
+ENV CHROMIUM_PATH=/usr/bin/chromium
+COPY apps/verifier apps/verifier
+USER node
+CMD ["node","apps/verifier/server.mjs"]
