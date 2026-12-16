@@ -8,6 +8,17 @@ export function completionURL(base: string) {
   return url.href;
 }
 
+function modelConfig() {
+  const { MODEL_BASE_URL, MODEL_API_KEY, MODEL_ID } = process.env;
+  return MODEL_BASE_URL && MODEL_API_KEY && MODEL_ID
+    ? { MODEL_BASE_URL, MODEL_API_KEY, MODEL_ID }
+    : undefined;
+}
+function tokens(n: unknown, previous = 0) {
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0
+    ? n
+    : previous;
+}
 export function gateway({ sqlite, exhaustTask }: FastifyInstance) {
   const budget = Number(process.env.TASK_TOKEN_BUDGET ?? 0);
   if (!Number.isSafeInteger(budget) || budget < 0)
@@ -20,9 +31,9 @@ export function gateway({ sqlite, exhaustTask }: FastifyInstance) {
     "/runtime",
     { bodyLimit: 32768 },
     async (req, reply) => {
-      const { MODEL_BASE_URL, MODEL_API_KEY, MODEL_ID } = process.env;
-      if (!MODEL_BASE_URL || !MODEL_API_KEY || !MODEL_ID)
-        return reply.code(503).send();
+      const config = modelConfig();
+      if (!config) return reply.code(503).send();
+      const { MODEL_BASE_URL, MODEL_API_KEY, MODEL_ID } = config;
       const grant = sqlite
         .prepare(
           "SELECT demo_id FROM runtime_grants JOIN demos ON id=demo_id WHERE token=? AND status='ready'",
@@ -60,8 +71,6 @@ export function gateway({ sqlite, exhaustTask }: FastifyInstance) {
         .then(async (r) => (r.ok ? r.json() : r.body?.cancel()))
         .catch(() => null);
       const text = result?.choices?.[0]?.message?.content;
-      const tokens = (n: unknown) =>
-        typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : 0;
       sqlite
         .prepare(
           "UPDATE model_usage SET input_tokens=?,output_tokens=? WHERE rowid=? AND demo_id=? AND purpose='runtime'",
@@ -80,9 +89,9 @@ export function gateway({ sqlite, exhaustTask }: FastifyInstance) {
   service.post<{ Body: Record<string, unknown> }>(
     "/v1/chat/completions",
     async (req, reply) => {
-      const { MODEL_BASE_URL, MODEL_API_KEY, MODEL_ID } = process.env;
-      if (!MODEL_BASE_URL || !MODEL_API_KEY || !MODEL_ID)
-        return reply.code(503).send();
+      const config = modelConfig();
+      if (!config) return reply.code(503).send();
+      const { MODEL_BASE_URL, MODEL_API_KEY, MODEL_ID } = config;
       const grant = sqlite
         .prepare(
           `SELECT generation_tasks.id task,demo_id demo FROM agent_sessions JOIN generation_tasks USING(demo_id)
@@ -121,10 +130,8 @@ export function gateway({ sqlite, exhaustTask }: FastifyInstance) {
         function inspect(line: string) {
           try {
             const usage = JSON.parse(line.replace(/^data:\s*/, "")).usage;
-            if (Number.isSafeInteger(usage?.prompt_tokens))
-              input = usage.prompt_tokens;
-            if (Number.isSafeInteger(usage?.completion_tokens))
-              output = usage.completion_tokens;
+            input = tokens(usage?.prompt_tokens, input);
+            output = tokens(usage?.completion_tokens, output);
           } catch {
             /* SSE metadata and [DONE] */
           }

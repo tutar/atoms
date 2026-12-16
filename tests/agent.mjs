@@ -66,3 +66,16 @@ if (process.env.TASK_TOKEN_BUDGET === "1000") {
   assert.equal(await api("/runtime/" + id + "/"), "Hello Green");
   console.log("Generation, clarification, modification, cancellation passed");
 }
+
+const delayed = (await api("/api/demos", { prompt: "delay" }, 201)).id;
+const path = "/api/demos/" + delayed;
+const building = await api(path + "/tasks", { prompt: "TEST_DELAY" }, 202);
+for (let i = 0; i < 120 && (await api(path)).status !== "starting"; i++)
+  await delay(200);
+await delay(1000);
+assert.equal((await api(path)).status, "starting");
+const before = Date.now();
+await api("/api/tasks/" + building.id + "/cancel", {});
+await api(path + "/stop", {}, 204);
+assert.ok(Date.now() - before < 15000);
+assert.equal((await api(path)).status, "stopped");

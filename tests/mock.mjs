@@ -61,7 +61,23 @@ const mock = createServer(async (req, res) => {
   const aux = !b.tools?.length;
   let n = b.messages.filter((x) => x.role === "tool").length;
   let actions = steps;
-  if (messages.includes("TEST_RENDER")) {
+  if (messages.includes("TEST_DELAY")) {
+    actions = [
+      [
+        "write",
+        {
+          filePath: "/workspace/app/atoms.json",
+          content: JSON.stringify({
+            name: "Delay",
+            build: "sleep 60",
+            start: "python3 -m http.server 8080",
+            port: 8080,
+            healthPath: "/",
+          }),
+        },
+      ],
+    ];
+  } else if (messages.includes("TEST_RENDER")) {
     const blank = "<div></div>";
     const broken = "Oops<script>throw Error()</script>";
     actions = [["write", { filePath, content: blank }], steps[2]];

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Sparkles, Square, LoaderCircle } from "lucide-react";
-import type { Demo } from "@atoms/shared";
+import { type Demo, type TaskStatus, isTerminal } from "@atoms/shared";
 import { api } from "./api";
 
 type Question = {
@@ -11,7 +11,7 @@ type Question = {
 };
 type Task = {
   id: string;
-  status: string;
+  status: TaskStatus;
   prompt: string;
   question?: { id: string; questions: Question[] };
   repairs?: number;
@@ -31,7 +31,7 @@ type Entry = {
     questions?: Question[];
   };
 };
-const phases: Record<string, string> = {
+const phases: Record<TaskStatus, string> = {
   queued: "排队中",
   running: "生成中",
   waiting_input: "等待回答",
@@ -207,11 +207,7 @@ export function Conversation({
 }) {
   const { tasks, entries, path } = session;
   const latest = tasks?.at(-1);
-  const active =
-    latest &&
-    ["queued", "running", "waiting_input", "verifying", "repairing"].includes(
-      latest.status,
-    );
+  const active = latest && !isTerminal(latest.status);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -337,6 +333,9 @@ export function Conversation({
             void send(path + "/tasks", { prompt });
         }}
       >
+        <p className="mb-2 text-xs text-slate-500">
+          仅支持预装依赖和平台模型，无法访问公网或第三方服务。
+        </p>
         <textarea
           className="block outline-none resize-none w-full text-sm"
           rows={2}

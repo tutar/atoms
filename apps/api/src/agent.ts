@@ -43,6 +43,7 @@ export async function develop(
   };
   const { token, password } = credentials;
   const target = await manager(demoId, "agent", { token, password });
+  signal.throwIfAborted();
   recordContainer(app, demoId, target);
   const { host } = target;
   const client = createOpencodeClient({
@@ -71,6 +72,7 @@ export async function develop(
     credentials.session_id ??
     (await client.session.create({ title: "Demo" }, opts)).data.id;
   if (credentials.session_id) await client.session.get({ sessionID }, opts);
+  signal.throwIfAborted();
   sqlite
     .prepare(
       "UPDATE agent_sessions SET session_id=?,updated_at=? WHERE demo_id=?",

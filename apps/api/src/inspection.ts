@@ -1,6 +1,9 @@
 import type { FastifyInstance } from "fastify";
 
-export function inspectionRoutes(app: FastifyInstance) {
+export function inspectionRoutes(
+  app: FastifyInstance,
+  wake: (id: string) => Promise<void>,
+) {
   const owner = { preHandler: app.requireDemo };
   const replay = app.sqlite.prepare(
     "SELECT seq,task_id taskId,type,content,created_at createdAt FROM session_events WHERE demo_id=? AND seq>? ORDER BY seq LIMIT 64",
@@ -54,6 +57,7 @@ export function inspectionRoutes(app: FastifyInstance) {
       )
         return reply.code(400).send();
       try {
+        await wake(req.demo.id);
         const res = await fetch(
           process.env.MANAGER_URL + "/" + req.demo.id + "/files",
           {
@@ -64,13 +68,11 @@ export function inspectionRoutes(app: FastifyInstance) {
         );
         if (res.ok) return await res.json();
       } catch {}
-      return reply
-        .code(503)
-        .send({
-          message: path
-            ? "无法读取，请选择 256 KB 以内的文本文件"
-            : "暂无可用源码，请确认运行环境已启动",
-        });
+      return reply.code(503).send({
+        message: path
+          ? "无法读取，请选择 256 KB 以内的文本文件"
+          : "暂无可用源码，请确认运行环境已启动",
+      });
     },
   );
 }

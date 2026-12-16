@@ -94,8 +94,14 @@ async function command(
   if ((await task.inspect()).ExitCode !== 0) throw Error("command failed");
   return result;
 }
-async function start(id: string, runtimeToken: string, fixture?: string) {
+async function start(
+  id: string,
+  runtimeToken: string,
+  signal: AbortSignal,
+  fixture?: string,
+) {
   const target = await ensure(id);
+  signal.throwIfAborted();
   const container = docker.getContainer(target.containerId);
   if (fixture) {
     if (!["static", "counter", "broken", "voting", "model"].includes(fixture))
@@ -120,7 +126,11 @@ async function start(id: string, runtimeToken: string, fixture?: string) {
   // In this PID namespace the unprivileged demo user can signal only its own processes.
   await command(container, ["sh", "-c", "kill -9 -1 || true"], "demo");
   for (const step of [install, build])
-    if (step) await command(container, ["sh", "-c", step]);
+    if (step) {
+      signal.throwIfAborted();
+      await command(container, ["sh", "-c", step]);
+    }
+  signal.throwIfAborted();
   await command(container, ["sh", "-c", start], "demo", true, [
     "ATOMS_MODEL_URL=http://atoms-gateway:3002/runtime",
     "ATOMS_MODEL_TOKEN=" + runtimeToken,
@@ -242,10 +252,12 @@ manager.post<{ Params: { id: string }; Body: { path?: string } }>(
     return { data: JSON.parse(output) };
   },
 );
+const launches = new Map<string, AbortController>();
 const pending = new Map<string, Promise<unknown>>();
 manager.post<{
   Params: { id: string; action: string };
   Body: {
+    deadline: number;
     runtimeToken: string;
     fixture?: string;
     token: string;
@@ -266,6 +278,7 @@ manager.post<{
     ].includes(action)
   )
     return reply.code(400).send();
+  if (action === "stop") launches.get(id)?.abort();
   const current = (pending.get(id) ?? Promise.resolve())
     .catch(() => {})
     .then(async () => {
@@ -287,8 +300,43 @@ manager.post<{
           return agent(id, req.body.token, req.body.password);
         case "ensure":
           return ensure(id);
-        case "start":
-          return start(id, req.body.runtimeToken, req.body?.fixture);
+        case "start": {
+          const controller = new AbortController();
+          launches.set(id, controller);
+          const abort = () => controller.abort();
+          const timer = setTimeout(
+            abort,
+            Math.max(0, Math.min(600000, req.body.deadline - Date.now())),
+          );
+          reply.raw.once("close", abort);
+          // Stop the entire process tree, including children of install/build.
+          // Keep cleanup in the same queue so it cannot stop a later launch.
+          let stopping: Promise<unknown> | undefined;
+          controller.signal.addEventListener(
+            "abort",
+            () => {
+              stopping = cleanup(id, "stop").catch(() => {});
+            },
+            { once: true },
+          );
+          try {
+            if (reply.raw.destroyed || Date.now() >= req.body.deadline) abort();
+            controller.signal.throwIfAborted();
+            const target = await start(
+              id,
+              req.body.runtimeToken,
+              controller.signal,
+              req.body.fixture,
+            );
+            controller.signal.throwIfAborted();
+            return target;
+          } finally {
+            clearTimeout(timer);
+            launches.delete(id);
+            reply.raw.off("close", abort);
+            await stopping;
+          }
+        }
         default:
           return cleanup(id, action);
       }

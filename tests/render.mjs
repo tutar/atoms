@@ -3,6 +3,11 @@ import { createServer } from "node:http";
 import { check } from "../apps/verifier/render.mjs";
 
 const pages = {
+  canvas: "<canvas></canvas>",
+  svg: "<svg></svg>",
+  drawn:
+    '<canvas id="c"></canvas><script>c.getContext("2d").fillRect(0,0,10,10)</script>',
+  shape: '<svg><rect width="20" height="10"/></svg>',
   blank: "<div hidden>Invisible</div><script>void 0</script>",
   error: '<p>Visible</p><script>throw Error("secret")</script>',
   rejected: '<p>Visible</p><script>Promise.reject("secret")</script>',
@@ -20,6 +25,10 @@ await new Promise((resolve) => server.once("listening", resolve));
 try {
   const base = "http://127.0.0.1:" + server.address().port;
   for (const [id, result] of Object.entries({
+    canvas: "blank",
+    svg: "blank",
+    drawn: "ok",
+    shape: "ok",
     blank: "blank",
     error: "exception",
     rejected: "exception",

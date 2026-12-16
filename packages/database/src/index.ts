@@ -55,6 +55,15 @@ export function openDatabase(path: string) {
  demo_id TEXT PRIMARY KEY REFERENCES demos(id) ON DELETE CASCADE,token TEXT NOT NULL UNIQUE);
  CREATE INDEX IF NOT EXISTS recent ON demos(owner_id, updated_at DESC);
  `);
+  if (
+    !sqlite
+      .prepare("PRAGMA table_info(sandboxes)")
+      .all()
+      .some((col) => col.name === "health_path")
+  )
+    sqlite.exec(
+      "ALTER TABLE sandboxes ADD COLUMN health_path TEXT NOT NULL DEFAULT '/'",
+    );
   const columns = sqlite.prepare("PRAGMA table_info(generation_tasks)").all();
   for (const [name, type] of Object.entries({
     elapsed_ms: "INTEGER NOT NULL DEFAULT 0",
