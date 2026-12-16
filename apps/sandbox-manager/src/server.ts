@@ -74,7 +74,7 @@ async function start(id: string, fixture?: string) {
   const target = await ensure(id);
   const container = docker.getContainer(target.containerId);
   if (fixture) {
-    if (!["static", "counter", "broken"].includes(fixture)) throw Error();
+    if (!["static", "counter", "broken", "voting"].includes(fixture)) throw Error();
     await command(container, ["cp", "-r", "/fixtures/" + fixture + "/.", "."]);
   }
   const { name, start, install, build, port, healthPath } = JSON.parse(

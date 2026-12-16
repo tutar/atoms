@@ -69,7 +69,7 @@ export function runtimeRoutes(app: FastifyInstance) {
       },
     );
   app.route<{ Params: { id: string; "*": string } }>({
-    method: ["GET", "POST"],
+    method: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     url: "/runtime/:id/*",
     handler: async (req, reply) => {
       const target = app.sqlite
@@ -78,17 +78,33 @@ export function runtimeRoutes(app: FastifyInstance) {
         )
         .get(req.params.id);
       if (!target) return reply.code(404).send();
+      if (!/^[a-zA-Z0-9.-]+(:[0-9]+)?$/.test(req.host))
+        return reply.code(400).send();
+      // A host source without a scheme inherits the browser's scheme, including TLS tunnels.
+      const prefix = req.host + "/runtime/" + req.params.id + "/";
       const url =
         "http://" +
         target.host +
         ":" +
         target.port +
         "/" +
-        req.params["*"] +
+        req.params["*"].split("/").map(encodeURIComponent).join("/") +
         new URL(req.url, "http://localhost").search;
+      reply
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Access-Control-Allow-Headers", "Content-Type")
+        .header(
+          "Access-Control-Allow-Methods",
+          "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+        );
+      if (req.method === "OPTIONS") return reply.code(204).send();
       const res = await fetch(url, {
         method: req.method,
-        body: req.method === "POST" ? (req.body as string) : undefined,
+        headers: req.headers["content-type"]
+          ? { "content-type": req.headers["content-type"] }
+          : {},
+        body:
+          typeof req.body === "string" ? req.body : JSON.stringify(req.body),
         signal: AbortSignal.timeout(10000),
         redirect: "manual",
       }).catch(() => null);
@@ -96,9 +112,22 @@ export function runtimeRoutes(app: FastifyInstance) {
       return reply
         .header(
           "Content-Security-Policy",
-          "sandbox allow-scripts allow-forms; frame-ancestors 'self'",
+          [
+            "sandbox allow-scripts allow-forms",
+            "frame-ancestors 'self'",
+            "frame-src 'none'",
+            "object-src 'none'",
+            "worker-src 'none'",
+            "base-uri " + prefix,
+            "form-action " + prefix,
+            "default-src " + prefix,
+            "script-src 'unsafe-inline' " + prefix,
+            "style-src 'unsafe-inline' " + prefix,
+            "img-src data: blob: " + prefix,
+          ].join("; "),
         )
-        .header("Access-Control-Allow-Origin", "*")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Referrer-Policy", "no-referrer")
         .header("Cache-Control", "no-store")
         .type(res.headers.get("content-type") ?? "application/octet-stream")
         .code(res.status)
