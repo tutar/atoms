@@ -45,10 +45,53 @@ test("工作台选择元素和截图后随追加需求送达模型", async ({ pa
   await page.mouse.move(view.x + 2, view.y + 2);
   await page.mouse.up();
   const img = page.getByAltText("截图预览");
+  const canvas = page.getByLabel("截图标注画布");
+  await expect(canvas).toBeVisible();
+  await expect(img).toHaveCount(0);
+  const bounds = (await canvas.boundingBox())!;
+  const mark = async (name: string, row: number) => {
+    await click(name);
+    const y = bounds.y + bounds.height * row;
+    await page.mouse.move(bounds.x + bounds.width * 0.1, y);
+    await page.mouse.down();
+    await page.mouse.move(
+      bounds.x + bounds.width * 0.4,
+      y + bounds.height * 0.15,
+      { steps: 5 },
+    );
+    await page.mouse.up();
+  };
+  await mark("箭头", 0.1);
+  await mark("矩形", 0.3);
+  await mark("圆圈", 0.5);
+  await click("蓝色");
+  await mark("画笔", 0.7);
+  await click("文字");
+  await canvas.click({
+    position: { x: bounds.width * 0.55, y: bounds.height * 0.5 },
+  });
+  const input = page.getByLabel("标注文字");
+  await input.fill("移到右边");
+  await input.press("Enter");
+  const snapshot = () =>
+    canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  const marked = await snapshot();
+  await click("撤销");
+  expect(await snapshot()).not.toEqual(marked);
+  await click("重做");
+  await expect.poll(snapshot).toEqual(marked);
+  await click("完成");
   await expect(img).toBeVisible();
-  await click("放大截图");
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await click("关闭预览");
+  const original = await img.getAttribute("src");
+  await click("编辑截图");
+  await expect.poll(snapshot).toEqual(marked);
+  await click("撤销");
+  await click("取消");
+  await expect(img).toHaveAttribute("src", original!);
+  await click("编辑截图");
+  await click("撤销");
+  await click("完成");
+  await expect(img).not.toHaveAttribute("src", original!);
   const pixels = await img.evaluate((image: HTMLImageElement) => {
     const canvas = document.createElement("canvas");
     canvas.width = image.naturalWidth;
@@ -60,7 +103,12 @@ test("工作台选择元素和截图后随追加需求送达模型", async ({ pa
   });
   expect(pixels).toBeGreaterThan(30);
   await page.getByLabel("追加需求").fill("TEST_INSPECT");
+  const sent = page.waitForRequest(
+    (r) => r.method() === "POST" && r.url().endsWith("/tasks"),
+  );
+  const edited = await img.getAttribute("src");
   await click("发送");
+  expect((await sent).postDataJSON().screenshot).toBe(edited);
   await expect(img).toHaveCount(0);
   await expect(page.getByText("收到图片和元素")).toBeVisible({
     timeout: 18000,

@@ -1,6 +1,12 @@
+import type { Drawing } from "./AnnotationEditor";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 export type Mode = "选择元素" | "区域截图";
-export type Attachment = { label: string; detail: string; image?: string };
+export type Attachment = {
+  label: string;
+  detail: string;
+  image?: string;
+  drawing?: Drawing;
+};
 type Point = { x: number; y: number };
 type Box = Point & { width: number; height: number };
 type Hit = Box & { selector: string; label: string; css: string };

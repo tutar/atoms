@@ -224,38 +224,15 @@ function Prompt({ text }: { text: string }) {
   );
 }
 
-function Thumbnail({ image }: { image: string }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  return (
-    <>
-      <button
-        type="button"
-        aria-label="放大截图"
-        onClick={() => dialog.current?.showModal()}
-      >
-        <img src={image} alt="截图预览" className="max-w-28 max-h-16 rounded" />
-      </button>
-      <dialog
-        ref={dialog}
-        className="m-auto p-3 rounded-xl backdrop:bg-slate-900/50"
-        onClick={() => dialog.current?.close()}
-      >
-        <button type="button" className="block ml-auto mb-2">
-          关闭预览
-        </button>
-        <img src={image} alt="所选区域" className="max-w-[85vw] max-h-[75vh]" />
-      </dialog>
-    </>
-  );
-}
-
 export function Conversation({
   items,
+  edit,
   setItems,
   session,
   demo,
 }: {
   items: Attachment[];
+  edit: (item: Attachment) => void;
   setItems: (items: Attachment[]) => void;
   session: Session;
   demo: Demo;
@@ -412,7 +389,18 @@ export function Conversation({
                 className="flex gap-1 items-center max-w-full rounded-lg border border-violet-200 bg-violet-50 text-xs text-violet-800 p-1"
               >
                 {item.image ? (
-                  <Thumbnail image={item.image} />
+                  <button
+                    type="button"
+                    aria-label="编辑截图"
+                    title="点击重新标注"
+                    onClick={() => edit(item)}
+                  >
+                    <img
+                      src={item.image}
+                      alt="截图预览"
+                      className="max-w-28 max-h-16 rounded"
+                    />
+                  </button>
                 ) : (
                   <MousePointer2 className="shrink-0" size={14} />
                 )}

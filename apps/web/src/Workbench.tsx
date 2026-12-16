@@ -1,3 +1,4 @@
+import { AnnotationEditor } from "./AnnotationEditor";
 import { Conversation, Terminal, useSession } from "./Session";
 import { lazy, Suspense } from "react";
 const Code = lazy(() => import("./Code"));
@@ -54,8 +55,13 @@ export default function Workbench({
 
   const [mode, setMode] = useState<Mode>();
   const [items, setItems] = useState<Attachment[]>([]);
+  const [editing, setEditing] = useState<Attachment>();
   const finish = useCallback((item?: Attachment) => {
     setMode(undefined);
+    if (item?.image) {
+      setEditing(item);
+      return;
+    }
     if (item) {
       setItems((prev) => [...prev, item]);
       document
@@ -76,7 +82,30 @@ export default function Workbench({
         className="flex flex-col min-h-0 max-md:!w-full max-md:h-[46%]"
         style={{ width: split + "%" }}
       >
+        {editing?.image && (
+          <AnnotationEditor
+            drawing={editing.drawing ?? { source: editing.image, marks: [] }}
+            cancel={() => setEditing(undefined)}
+            save={(drawing, image) => {
+              const next = { ...editing, drawing, image };
+              setItems((prev) =>
+                prev.includes(editing)
+                  ? prev.map((i) => (i === editing ? next : i))
+                  : [...prev, next],
+              );
+              setEditing(undefined);
+              requestAnimationFrame(() =>
+                document
+                  .querySelector<HTMLTextAreaElement>(
+                    'textarea[aria-label="追加需求"]',
+                  )
+                  ?.focus(),
+              );
+            }}
+          />
+        )}
         <Conversation
+          edit={setEditing}
           items={items}
           setItems={setItems}
           session={session}
