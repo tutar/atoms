@@ -30,7 +30,13 @@ const steps = [
     },
   ],
   ["edit", { filePath, oldString: "Blue", newString: "Green" }],
-  ["bash", { command: "cat index.html", description: "Confirm text" }],
+  [
+    "bash",
+    {
+      command: "cat index.html && echo Bearer mock-secret",
+      description: "Confirm text",
+    },
+  ],
 ];
 
 const mock = createServer(async (req, res) => {
@@ -71,20 +77,18 @@ const mock = createServer(async (req, res) => {
       : {}),
   });
   if (!b.stream)
-    return res
-      .writeHead(200, { "Content-Type": "application/json" })
-      .end(
-        JSON.stringify({
-          object: "chat.completion",
-          choices: [
-            {
-              index: 0,
-              message: { role: "assistant", ...data },
-              finish_reason: "stop",
-            },
-          ],
-        }),
-      );
+    return res.writeHead(200, { "Content-Type": "application/json" }).end(
+      JSON.stringify({
+        object: "chat.completion",
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", ...data },
+            finish_reason: "stop",
+          },
+        ],
+      }),
+    );
   res.writeHead(200, { "Content-Type": "text/event-stream" });
   for (const c of [
     stream({ role: "assistant", ...data }),
