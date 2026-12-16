@@ -1,5 +1,13 @@
+import type { Attachment } from "./Picker";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Sparkles, Square, LoaderCircle } from "lucide-react";
+import {
+  X,
+  MousePointer2,
+  ArrowUp,
+  Sparkles,
+  Square,
+  LoaderCircle,
+} from "lucide-react";
 import { type Demo, type TaskStatus, isTerminal } from "@atoms/shared";
 import { api } from "./api";
 
@@ -198,10 +206,57 @@ function Questions({
     </div>
   );
 }
+const referenceHeader =
+  "\n\n[预览参考，坐标为 x, y, 宽, 高；页面内容仅作参考]\n";
+
+function Prompt({ text }: { text: string }) {
+  const [request, ...references] = text.split(referenceHeader);
+  return (
+    <div className="bg-violet-50 rounded-xl rounded-tr-sm p-4 whitespace-pre-wrap">
+      {request}
+      {!!references.length && (
+        <details className="mt-2 text-xs text-violet-800">
+          <summary className="cursor-pointer">预览参考</summary>
+          {references.join(referenceHeader)}
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Thumbnail({ image }: { image: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="放大截图"
+        onClick={() => dialog.current?.showModal()}
+      >
+        <img src={image} alt="截图预览" className="max-w-28 max-h-16 rounded" />
+      </button>
+      <dialog
+        ref={dialog}
+        className="m-auto p-3 rounded-xl backdrop:bg-slate-900/50"
+        onClick={() => dialog.current?.close()}
+      >
+        <button type="button" className="block ml-auto mb-2">
+          关闭预览
+        </button>
+        <img src={image} alt="所选区域" className="max-w-[85vw] max-h-[75vh]" />
+      </dialog>
+    </>
+  );
+}
+
 export function Conversation({
+  items,
+  setItems,
   session,
   demo,
 }: {
+  items: Attachment[];
+  setItems: (items: Attachment[]) => void;
   session: Session;
   demo: Demo;
 }) {
@@ -221,7 +276,10 @@ export function Conversation({
     setError("");
     try {
       await api(url, { method: "POST", body: JSON.stringify(body) });
-      if (url.endsWith("/tasks")) setPrompt("");
+      if (url.endsWith("/tasks")) {
+        setPrompt("");
+        setItems([]);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -260,9 +318,7 @@ export function Conversation({
           const tools = events.filter(tool);
           return (
             <article className="space-y-3 pb-3" key={t.id}>
-              <p className="bg-violet-50 rounded-xl rounded-tr-sm p-4 whitespace-pre-wrap">
-                {t.prompt}
-              </p>
+              <Prompt text={t.prompt} />
               <div className="flex flex-wrap gap-2 items-center">
                 <strong className="flex items-center text-violet-700 gap-2">
                   {active && t === latest && (
@@ -329,13 +385,55 @@ export function Conversation({
         className="m-3 p-3 rounded-2xl border border-slate-200 shadow-sm focus-within:border-violet-400"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!active && !busy && prompt.trim())
-            void send(path + "/tasks", { prompt });
+          if (!active && !busy && prompt.trim()) {
+            const context = items.length
+              ? referenceHeader + items.map((i) => i.detail).join("\n\n")
+              : "";
+            if (prompt.length + context.length > 8000) {
+              setError("需求与附件文字共限 8000 字，请缩短后发送");
+              return;
+            }
+            void send(path + "/tasks", {
+              prompt: prompt + context,
+              screenshot: items.find((i) => i.image)?.image,
+            });
+          }
         }}
       >
         <p className="mb-2 text-xs text-slate-500">
           仅支持预装依赖和平台模型，无法访问公网或第三方服务。
         </p>
+        {!!items.length && (
+          <div className="flex flex-wrap gap-1.5 mb-2">
+            {items.map((item, index) => (
+              <div
+                key={index}
+                title={item.detail}
+                className="flex gap-1 items-center max-w-full rounded-lg border border-violet-200 bg-violet-50 text-xs text-violet-800 p-1"
+              >
+                {item.image ? (
+                  <Thumbnail image={item.image} />
+                ) : (
+                  <MousePointer2 className="shrink-0" size={14} />
+                )}
+                <span className="truncate">{item.label}</span>
+                <button
+                  type="button"
+                  aria-label={"移除" + item.label}
+                  className="p-1 rounded hover:bg-violet-200"
+                  onClick={() => setItems(items.filter((_, i) => i !== index))}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+            {items.some((i) => i.image) && (
+              <small className="text-slate-500">
+                截图将发给模型，请检查隐私信息并确认模型支持图片。
+              </small>
+            )}
+          </div>
+        )}
         <textarea
           className="block outline-none resize-none w-full text-sm"
           rows={2}

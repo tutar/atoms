@@ -181,6 +181,8 @@ async function agent(id: string, token: string, password: string) {
           default: {
             name: "Default",
             tool_call: true,
+            attachment: true,
+            modalities: { input: ["text", "image"], output: ["text"] },
             limit: { context: 128000, output: 8192 },
           },
         },

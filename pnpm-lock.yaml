@@ -41,6 +41,9 @@ importers:
       fastify:
         specifier: ^5
         version: 5.12.10
+      html-to-image:
+        specifier: 1.11.13
+        version: 1.11.13
       tsx:
         specifier: ^4.20
         version: 4.23.16
@@ -891,6 +894,9 @@ packages:
   highlight.js@11.13.0:
     resolution: {integrity: sha512-eyn4tCkC3kKevzvqd8cCxa2q32BRvWj9unB3+4X+2O1JYYuet+bOcKi5eSmnj/T4efffovvinVoYZa0qO/PgQw==}
     engines: {node: '>=20.0.0'}
+
+  html-to-image@1.11.13:
+    resolution: {integrity: sha512-cuOPoI7WApyhBElTTb9oqsawRvZ0rHhaHwghRLlTuffoD1B2aDemlCruLeZrUIIdvG7gs9xeELEPm6PhuASqrg==}
 
   ieee754@1.2.1:
     resolution: {integrity: sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==}
@@ -1879,6 +1885,8 @@ snapshots:
   graceful-fs@4.2.12: {}
 
   highlight.js@11.13.0: {}
+
+  html-to-image@1.11.13: {}
 
   ieee754@1.2.1: {}
 

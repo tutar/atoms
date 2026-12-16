@@ -23,6 +23,7 @@ export async function develop(
   demoId: string,
   text: string,
   control: Controls,
+  screenshot?: string,
 ) {
   if (!process.env.MANAGER_URL) throw Error();
   const { sqlite } = app;
@@ -95,7 +96,19 @@ export async function develop(
       sessionID,
       system,
       model: { providerID: "atoms", modelID: "default" },
-      parts: [{ type: "text", text }],
+      parts: [
+        { type: "text", text },
+        ...(screenshot
+          ? [
+              {
+                type: "file" as const,
+                mime: "image/jpeg",
+                filename: "preview.jpg",
+                url: screenshot,
+              },
+            ]
+          : []),
+      ],
     },
     opts,
   );

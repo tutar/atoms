@@ -1,3 +1,4 @@
+import { instrument } from "./preview.ts";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { setTimeout as delay } from "node:timers/promises";
@@ -316,6 +317,10 @@ export function runtimeRoutes(app: FastifyInstance) {
         redirect: "manual",
       }).catch(() => null);
       if (!res) return reply.code(502).send();
+      const body = Buffer.from(await res.arrayBuffer());
+      const preview =
+        req.headers["sec-fetch-dest"] === "iframe" &&
+        /^text\/html\b/i.test(res.headers.get("content-type") ?? "");
       return reply
         .header(
           "Content-Security-Policy",
@@ -338,7 +343,7 @@ export function runtimeRoutes(app: FastifyInstance) {
         .header("Cache-Control", "no-store")
         .type(res.headers.get("content-type") ?? "application/octet-stream")
         .code(res.status)
-        .send(Buffer.from(await res.arrayBuffer()));
+        .send(preview ? instrument(body) : body);
     },
   });
   return wake;

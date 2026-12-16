@@ -61,7 +61,10 @@ const mock = createServer(async (req, res) => {
   const aux = !b.tools?.length;
   let n = b.messages.filter((x) => x.role === "tool").length;
   let actions = steps;
-  if (messages.includes("TEST_DELAY")) {
+  const inspect = messages.includes("TEST_INSPECT");
+  if (inspect) {
+    actions = [];
+  } else if (messages.includes("TEST_DELAY")) {
     actions = [
       [
         "write",
@@ -104,7 +107,17 @@ const mock = createServer(async (req, res) => {
           },
         ],
       }
-    : { content: aux ? "Auxiliary" : "Done" };
+    : {
+        content: aux
+          ? "Auxiliary"
+          : inspect &&
+              messages.includes("image_url") &&
+              messages.includes("data:image/jpeg;base64,") &&
+              messages.includes("border-radius") &&
+              messages.includes("投给面馆")
+            ? "收到图片和元素"
+            : "Done",
+      };
   const stream = (delta, finish_reason = null) => ({
     id: "chatcmpl-abc",
     created: Math.floor(Date.now() / 1000),

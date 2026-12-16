@@ -2,8 +2,11 @@ import { Conversation, Terminal, useSession } from "./Session";
 import { lazy, Suspense } from "react";
 const Code = lazy(() => import("./Code"));
 import type { Demo } from "@atoms/shared";
-import { useState } from "react";
+import { Picker, type Attachment, type Mode } from "./Picker";
+import { useState, useCallback } from "react";
 import {
+  Scan,
+  MousePointer2,
   Monitor,
   Tablet,
   Smartphone,
@@ -11,10 +14,19 @@ import {
   ExternalLink,
   GripVertical,
 } from "lucide-react";
-export function Preview({ id, width = 0 }: { id: string; width?: number }) {
+export function Preview({
+  id,
+  width = 0,
+  editable = false,
+}: {
+  id: string;
+  width?: number;
+  editable?: boolean;
+}) {
   return (
     <iframe
       title="Demo 预览"
+      name={editable ? "atoms-workbench" : undefined}
       className="h-full mx-auto max-w-full bg-white"
       style={{ width: width || "100%" }}
       sandbox="allow-scripts allow-forms"
@@ -40,6 +52,17 @@ export default function Workbench({
   const change =
     session.entries.findLast((e) => e.type === "file_change")?.seq ?? 0;
 
+  const [mode, setMode] = useState<Mode>();
+  const [items, setItems] = useState<Attachment[]>([]);
+  const finish = useCallback((item?: Attachment) => {
+    setMode(undefined);
+    if (item) {
+      setItems((prev) => [...prev, item]);
+      document
+        .querySelector<HTMLTextAreaElement>('textarea[aria-label="追加需求"]')
+        ?.focus();
+    }
+  }, []);
   const [split, setSplit] = useState(34);
   const [width, setWidth] = useState(0);
   const [version, refresh] = useState(0);
@@ -53,7 +76,12 @@ export default function Workbench({
         className="flex flex-col min-h-0 max-md:!w-full max-md:h-[46%]"
         style={{ width: split + "%" }}
       >
-        <Conversation session={session} demo={demo} />
+        <Conversation
+          items={items}
+          setItems={setItems}
+          session={session}
+          demo={demo}
+        />
       </section>
       <div
         role="separator"
@@ -84,7 +112,10 @@ export default function Workbench({
                 className="rounded-lg px-3 py-1.5 aria-pressed:text-violet-700 aria-pressed:bg-white aria-pressed:shadow-sm"
                 aria-pressed={label === tab}
                 key={label}
-                onClick={() => setTab(label)}
+                onClick={() => {
+                  setMode(undefined);
+                  setTab(label);
+                }}
               >
                 {label}
               </button>
@@ -93,6 +124,29 @@ export default function Workbench({
           {tab === "预览" && ready && (
             <>
               <span className="text-emerald-700 mr-3">已就绪</span>
+              {(
+                [
+                  ["选择元素", MousePointer2],
+                  ["区域截图", Scan],
+                ] as const
+              ).map(([name, Icon]) => {
+                const limit =
+                  items.length >= 4 ||
+                  (name === "区域截图" && items.some((i) => i.image));
+                return (
+                  <button
+                    key={name}
+                    title={limit ? "请先移除已有附件" : name}
+                    disabled={limit}
+                    aria-pressed={mode === name}
+                    className="flex gap-1 items-center rounded-lg px-2 py-1.5 text-xs font-medium hover:bg-violet-50 aria-pressed:bg-violet-600 aria-pressed:text-white disabled:opacity-40"
+                    onClick={() => setMode(mode === name ? undefined : name)}
+                  >
+                    <Icon size={16} />
+                    {name}
+                  </button>
+                );
+              })}
               {devices.map(([label, Icon, size]) => (
                 <button
                   className="rounded-md p-2 aria-pressed:bg-violet-100 aria-pressed:text-violet-700 hover:bg-slate-100"
@@ -141,7 +195,16 @@ export default function Workbench({
         {tab === "Terminal" && <Terminal session={session} />}
         <div hidden={tab !== "预览"} className="flex-1 min-h-0 p-3">
           {ready ? (
-            <Preview key={version + "-" + done} id={demo.id} width={width} />
+            <div
+              className="relative h-full mx-auto max-w-full"
+              style={{ width: width || "100%" }}
+              key={version + "-" + done}
+            >
+              <Preview editable id={demo.id} />
+              {mode && (
+                <Picker key={mode + "-" + width} mode={mode} finish={finish} />
+              )}
+            </div>
           ) : demo.status === "failed" ? (
             <p role="alert">应用启动失败，请检查运行配置与就绪路径。</p>
           ) : (

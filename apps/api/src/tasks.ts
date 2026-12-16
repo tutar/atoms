@@ -72,44 +72,49 @@ export function taskRoutes(
         question: row.question ? JSON.parse(String(row.question)) : undefined,
       }));
   app.get(route, owner, async (req) => list(req.demo.id));
-  app.post<{ Body: { prompt: string; requestId?: string } }>(
-    route,
-    owner,
-    async (req, reply) => {
-      const demoId = req.demo.id;
-      const { prompt, requestId } = req.body ?? {};
-      if (
-        typeof prompt !== "string" ||
-        !prompt.trim() ||
-        prompt.length > 8000 ||
-        (requestId !== undefined &&
-          (typeof requestId !== "string" ||
-            !requestId ||
-            requestId.length > 128))
-      )
-        return reply.code(400).send({ message: "请检查提交的需求" });
-      if (requestId) {
-        const previous = sqlite
-          .prepare(
-            "SELECT id FROM generation_tasks WHERE demo_id=? AND request_id=?",
-          )
-          .get(demoId, requestId);
-        if (previous) return list(demoId).find((x) => x.id === previous.id);
-      }
-      if (app.runtimeChanges.has(demoId))
-        return reply.code(409).send({ message: "请等待运行操作完成" });
-      const id = randomUUID();
-      const result = sqlite
+  app.post<{
+    Body: { prompt: string; requestId?: string; screenshot?: string };
+  }>(route, owner, async (req, reply) => {
+    const demoId = req.demo.id;
+    const { prompt, requestId, screenshot } = req.body ?? {};
+    if (
+      screenshot !== undefined &&
+      (typeof screenshot !== "string" ||
+        screenshot.length > 900000 ||
+        !/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(
+          screenshot,
+        ))
+    )
+      return reply.code(400).send({ message: "截图无效或过大，请重新框选" });
+    if (
+      typeof prompt !== "string" ||
+      !prompt.trim() ||
+      prompt.length > 8000 ||
+      (requestId !== undefined &&
+        (typeof requestId !== "string" || !requestId || requestId.length > 128))
+    )
+      return reply.code(400).send({ message: "请检查提交的需求" });
+    if (requestId) {
+      const previous = sqlite
         .prepare(
-          "INSERT OR IGNORE INTO generation_tasks(id,demo_id,prompt,request_id,status,created_at) VALUES(?,?,?,?,'queued',?)",
+          "SELECT id FROM generation_tasks WHERE demo_id=? AND request_id=?",
         )
-        .run(id, demoId, prompt, requestId ?? null, Date.now());
-      if (!result.changes)
-        return reply.code(409).send({ message: "已有任务正在进行" });
-      void run(id, demoId, prompt);
-      return reply.code(202).send(list(demoId).at(-1));
-    },
-  );
+        .get(demoId, requestId);
+      if (previous) return list(demoId).find((x) => x.id === previous.id);
+    }
+    if (app.runtimeChanges.has(demoId))
+      return reply.code(409).send({ message: "请等待运行操作完成" });
+    const id = randomUUID();
+    const result = sqlite
+      .prepare(
+        "INSERT OR IGNORE INTO generation_tasks(id,demo_id,prompt,request_id,status,created_at) VALUES(?,?,?,?,'queued',?)",
+      )
+      .run(id, demoId, prompt, requestId ?? null, Date.now());
+    if (!result.changes)
+      return reply.code(409).send({ message: "已有任务正在进行" });
+    void run(id, demoId, prompt, screenshot);
+    return reply.code(202).send(list(demoId).at(-1));
+  });
 
   // Keep the unique active slot until the previous process is confirmed gone.
   async function drain(demoId: string, complete: () => void) {
@@ -221,7 +226,12 @@ export function taskRoutes(
         .get(id, ownerId) && active.get(id)
     );
   }
-  async function run(id: string, demoId: string, prompt: string) {
+  async function run(
+    id: string,
+    demoId: string,
+    prompt: string,
+    screenshot?: string,
+  ) {
     let repairs = 0;
     let elapsed = 0;
     let started: number | undefined;
@@ -328,7 +338,13 @@ export function taskRoutes(
     phase("running");
     try {
       for (;;) {
-        await services.develop(app, demoId, prompt, controls);
+        await services.develop(
+          app,
+          demoId,
+          prompt,
+          controls,
+          repairs ? undefined : screenshot,
+        );
         signal.throwIfAborted();
         phase("verifying");
         const issue = await services.verify(
