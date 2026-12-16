@@ -14,6 +14,7 @@ async function start(t: TestContext, services: TaskServices) {
     await app.inject({ method: "POST", url, cookies, payload })
   ).json();
   return {
+    next: () => app.inject({ method: "POST", url, cookies, payload }),
     latest: async () => (await app.inject({ url, cookies })).json()[0],
     answer: () =>
       app.inject({
@@ -95,4 +96,57 @@ test("验证期间取消，忽略迟到的失败结果", async (t) => {
   assert.equal(result.status, "cancelled");
   assert.equal(result.repairs, 0);
   assert.ok(result.reason);
+});
+
+test("澄清提交失败时保留问题，允许重试", async (t) => {
+  let fail = true;
+  const task = await start(t, {
+    develop: async (_, __, ___, control) =>
+      new Promise<void>((resolve) =>
+        control.question(
+          {
+            id: "q",
+            sessionID: "s",
+            questions: [{ question: "颜色", header: "配色", options: [] }],
+          },
+          async () => {
+            if (fail) {
+              fail = false;
+              throw Error();
+            }
+            resolve();
+          },
+        ),
+      ),
+    verify: async () => undefined,
+  });
+  assert.ok((await task.answer()).statusCode >= 500);
+  assert.equal((await task.latest()).status, "waiting_input");
+  assert.equal((await task.answer()).statusCode, 200);
+  assert.equal((await task.latest()).status, "succeeded");
+});
+
+test("取消等待旧执行退出后才允许下一轮", async (t) => {
+  let stopped!: () => void;
+  const stoppedPromise = new Promise<void>((resolve) => (stopped = resolve));
+  let requested!: () => void;
+  const requestedPromise = new Promise<void>(
+    (resolve) => (requested = resolve),
+  );
+  const task = await start(t, {
+    develop: async (_, __, ___, controls) => {
+      controls.stop = async () => {
+        requested();
+        await stoppedPromise;
+      };
+      await new Promise<void>(() => {});
+    },
+    verify: async () => undefined,
+  });
+  const cancelling = task.cancel().then((r) => r.statusCode);
+  await requestedPromise;
+  assert.equal((await task.next()).statusCode, 409);
+  stopped();
+  assert.equal(await cancelling, 200);
+  assert.equal((await task.next()).statusCode, 202);
 });

@@ -132,8 +132,8 @@ export function buildApp({
       return { ...req.demo, ...changes };
     },
   );
-  runtimeRoutes(app);
+  const wake = runtimeRoutes(app);
   taskRoutes(app, services);
-  inspectionRoutes(app);
+  inspectionRoutes(app, wake);
   return app;
 }

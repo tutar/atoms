@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { setTimeout as delay } from "node:timers/promises";
-import { demos, eq } from "@atoms/database";
+
 export interface Target {
   host: string;
   containerId: string;
@@ -9,11 +9,17 @@ export interface Target {
   healthPath: string;
   running?: boolean;
 }
-export async function manager(id: string, action: string, body: object = {}) {
+export async function manager(
+  id: string,
+  action: string,
+  body: object = {},
+  signal?: AbortSignal,
+) {
   const res = await fetch(process.env.MANAGER_URL + "/" + id + "/" + action, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   if (res.status === 503)
     throw Object.assign(Error("运行容量已满，请先停止其他作品"), {
@@ -34,48 +40,71 @@ export function recordContainer(
     )
     .run(id, target.containerId, target.host, Date.now());
 }
+async function healthy(
+  host: string,
+  port: number,
+  path: string,
+  signal?: AbortSignal,
+) {
+  const res = await fetch("http://" + host + ":" + port + path, {
+    signal: AbortSignal.any([
+      ...(signal ? [signal] : []),
+      AbortSignal.timeout(600),
+    ]),
+    redirect: "manual",
+  }).catch(() => null);
+  await res?.body?.cancel();
+  signal?.throwIfAborted();
+  return res?.ok;
+}
 export async function launch(
   app: FastifyInstance,
   id: string,
   fixture?: string,
+  signal?: AbortSignal,
+  deadline = Date.now() + 600000,
 ) {
-  async function status(status: string) {
-    await app.db
-      .update(demos)
-      .set({ status, updatedAt: Date.now() })
-      .where(eq(demos.id, id));
+  function status(status: string) {
+    signal?.throwIfAborted();
+    app.sqlite
+      .prepare("UPDATE demos SET status=?,updated_at=? WHERE id=?")
+      .run(status, Date.now(), id);
   }
-  await status("starting");
+  status("starting");
+  let container: Target | undefined;
   try {
-    recordContainer(app, id, await manager(id, "ensure"));
+    container = await manager(id, "ensure", {}, signal);
+    signal?.throwIfAborted();
+    recordContainer(app, id, container);
     const runtimeToken = randomBytes(32).toString("hex");
     app.sqlite
       .prepare("INSERT OR REPLACE INTO runtime_grants VALUES(?,?)")
       .run(id, runtimeToken);
-    const target = await manager(id, "start", { fixture, runtimeToken });
+    const target = await manager(
+      id,
+      "start",
+      { fixture, runtimeToken, deadline },
+      signal,
+    );
 
     const { host, port, healthPath, containerId } = target;
     for (let attempt = 0; attempt < 30; attempt++) {
-      const res = await fetch("http://" + host + ":" + port + healthPath, {
-        signal: AbortSignal.timeout(600),
-        redirect: "manual",
-      }).catch(() => null);
-      await res?.body?.cancel();
-      if (res?.ok) {
+      if (await healthy(host, port, healthPath, signal)) {
+        signal?.throwIfAborted();
         app.sqlite
           .prepare(
-            "INSERT OR REPLACE INTO sandboxes(demo_id,container_id,host,port,last_access) VALUES(?,?,?,?,?)",
+            "INSERT OR REPLACE INTO sandboxes(demo_id,container_id,host,port,last_access,health_path) VALUES(?,?,?,?,?,?)",
           )
-          .run(id, containerId, host, port, Date.now());
-        await status("ready");
+          .run(id, containerId, host, port, Date.now(), healthPath);
+        status("ready");
         return target;
       }
-      await delay(200);
+      await delay(200, undefined, { signal });
     }
     throw Error("应用未通过 HTTP 就绪检查");
   } catch (error) {
-    await status(
-      (error as { statusCode?: number }).statusCode === 503
+    status(
+      !container || (error as { statusCode?: number }).statusCode === 503
         ? "stopped"
         : "failed",
     );
@@ -84,6 +113,7 @@ export async function launch(
 }
 declare module "fastify" {
   interface FastifyInstance {
+    stopRuntime: (id: string) => Promise<void>;
     runtimeChanges: Map<string, Promise<void>>;
   }
 }
@@ -107,9 +137,10 @@ function lifecycle(app: FastifyInstance) {
   const stopped = (id: string) => {
     sqlite
       .prepare(
-        "UPDATE demos SET status='stopped' WHERE id=? AND status='ready'",
+        "UPDATE demos SET status='stopped' WHERE id=? AND status IN ('starting','ready')",
       )
       .run(id);
+    sqlite.prepare("DELETE FROM runtime_grants WHERE demo_id=?").run(id);
     sqlite
       .prepare("UPDATE sandboxes SET last_access=0 WHERE demo_id=?")
       .run(id);
@@ -120,9 +151,10 @@ function lifecycle(app: FastifyInstance) {
     return promise;
   }
   async function stop(id: string) {
-    await manager(id, "stop");
+    await manager(id, "stop", {}, AbortSignal.timeout(15000));
     stopped(id);
   }
+  app.decorate("stopRuntime", stop);
   async function wake(id: string) {
     await pending.get(id);
     if (status(id) === "stopped" && !active(id)) {
@@ -178,12 +210,32 @@ function lifecycle(app: FastifyInstance) {
     app.addHook("onReady", async () => {
       for (const row of sqlite
         .prepare(
-          "SELECT demo_id,container_id FROM sandboxes WHERE last_access>0",
+          "SELECT id,status,container_id,host,port,health_path FROM demos LEFT JOIN sandboxes ON demo_id=id WHERE status IN ('ready','starting') OR last_access>0",
         )
         .all()) {
-        const id = String(row.demo_id);
-        const state = await manager(id, "inspect").catch(() => null);
-        if (state && (!state.running || state.containerId !== row.container_id))
+        const id = String(row.id);
+        if (active(id)) continue; // interrupted tasks own their cleanup
+        if (row.status === "starting") {
+          await stop(id).catch(() => stopped(id));
+          continue;
+        }
+        const state = await manager(
+          id,
+          "inspect",
+          {},
+          AbortSignal.timeout(5000),
+        ).catch(() => null);
+        if (
+          !state?.running ||
+          state.containerId !== row.container_id ||
+          (row.status === "ready" &&
+            (!row.port ||
+              !(await healthy(
+                String(row.host),
+                Number(row.port),
+                String(row.health_path),
+              ))))
+        )
           stopped(id);
       }
     });
@@ -289,4 +341,5 @@ export function runtimeRoutes(app: FastifyInstance) {
         .send(Buffer.from(await res.arrayBuffer()));
     },
   });
+  return wake;
 }

@@ -1,3 +1,4 @@
+import { isTerminal, type TaskStatus } from "@atoms/shared";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 
@@ -20,9 +21,10 @@ async function verify(
   app: FastifyInstance,
   demoId: string,
   signal: AbortSignal,
+  deadline: number,
 ): Promise<string | undefined> {
   try {
-    await launch(app, demoId);
+    await launch(app, demoId, undefined, signal, deadline);
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode === 503) throw error;
     return "启动失败，请检查 atoms.json、构建命令、服务监听地址、端口和就绪路径。";
@@ -109,13 +111,55 @@ export function taskRoutes(
     },
   );
 
-  sqlite.exec(`
- BEGIN;
- INSERT INTO session_events(demo_id,task_id,type,content,created_at)
- SELECT demo_id,id,'done','{"status":"interrupted"}',unixepoch()*1000 FROM generation_tasks WHERE finished_at IS NULL;
- UPDATE generation_tasks SET status='interrupted',reason='服务重启',question=NULL,finished_at=unixepoch()*1000 WHERE finished_at IS NULL;
- COMMIT;
- `);
+  // Keep the unique active slot until the previous process is confirmed gone.
+  async function drain(demoId: string, complete: () => void) {
+    if (closed) return;
+    if (process.env.MANAGER_URL) {
+      try {
+        await app.stopRuntime(demoId);
+      } catch {
+        app.log.warn("等待运行环境停止，将重试");
+        if (!closed)
+          setTimeout(() => void drain(demoId, complete), 3000).unref();
+        return;
+      }
+    }
+    if (!closed) complete();
+  }
+  let closed = false;
+  app.addHook("onClose", async () => {
+    closed = true;
+  });
+  app.addHook("onReady", async () => {
+    const rows = sqlite
+      .prepare(
+        "SELECT demo_id,id FROM generation_tasks WHERE finished_at IS NULL",
+      )
+      .all();
+    await Promise.all(
+      rows.map(({ demo_id, id }) =>
+        drain(String(demo_id), () => {
+          sqlite.exec("BEGIN");
+          sqlite
+            .prepare(
+              "INSERT INTO session_events(demo_id,task_id,type,content,created_at) VALUES(?,?,'done',?,?)",
+            )
+            .run(
+              demo_id,
+              id,
+              JSON.stringify({ status: "interrupted" }),
+              Date.now(),
+            );
+          sqlite
+            .prepare(
+              "UPDATE generation_tasks SET status='interrupted',reason='服务重启',question=NULL,finished_at=? WHERE id=?",
+            )
+            .run(Date.now(), id);
+          sqlite.exec("COMMIT");
+        }),
+      ),
+    );
+  });
   const active = new Map<
     string,
     {
@@ -149,7 +193,11 @@ export function taskRoutes(
         )
       )
         return reply.code(400).send();
-      await task.answer(answers);
+      try {
+        await task.answer(answers);
+      } catch {
+        return reply.code(502).send({ message: "回答提交失败，请重试" });
+      }
       return { ok: true };
     },
   );
@@ -159,6 +207,8 @@ export function taskRoutes(
       const task = owned(req.params.id, req.ownerId);
       if (!task) return reply.code(404).send();
       await task.cancel();
+      if (active.has(req.params.id))
+        return reply.code(503).send({ message: "正在重试停止运行环境" });
       return { ok: true };
     },
   );
@@ -178,14 +228,12 @@ export function taskRoutes(
     let timer: NodeJS.Timeout | undefined;
     function timeout() {
       const reason = "生成时间达到 10 分钟，已停止。";
-      emit("error", { text: reason });
-      phase("timed_out", undefined, true, reason);
-      void controls.stop?.().catch(() => {});
+      void terminate("timed_out", reason);
     }
     const controller = new AbortController();
     const { signal } = controller;
     function emit(type: string, data: object) {
-      if (signal.aborted) return;
+      if (signal.aborted && type !== "done") return;
       sqlite
         .prepare(
           "INSERT INTO session_events(demo_id,task_id,type,content,created_at) VALUES(?,?,?,?,?)",
@@ -193,19 +241,19 @@ export function taskRoutes(
         .run(demoId, id, type, safe(data), Date.now());
     }
     function phase(
-      status: string,
+      status: TaskStatus,
       question?: object,
-      done = false,
+
       reason?: string,
     ) {
-      if (signal.aborted) return;
+      const done = isTerminal(status);
       clearTimeout(timer);
       const now = Date.now();
       if (started !== undefined) elapsed += Math.max(0, now - started);
       started = undefined;
       if (!done && !question) {
         started = now;
-        timer = setTimeout(timeout, 600000 - elapsed);
+        timer = setTimeout(timeout, 600000 - elapsed).unref();
       }
       sqlite
         .prepare(
@@ -229,35 +277,50 @@ export function taskRoutes(
         controller.abort();
       }
     }
+    let stopping: Promise<void> | undefined;
+    function terminate(
+      status: "cancelled" | "failed" | "timed_out",
+      reason: string,
+    ) {
+      return (stopping ??= cleanup(status, reason));
+    }
+    async function cleanup(status: TaskStatus, reason: string) {
+      delete task.answer;
+      clearTimeout(timer);
+      if (status !== "cancelled") emit("error", { text: reason });
+      controller.abort();
+      if (started !== undefined) elapsed += Math.max(0, Date.now() - started);
+      started = undefined;
+      await controls.stop?.().catch(() => {});
+      await drain(demoId, () => phase(status, undefined, reason));
+    }
     const task: {
       answer?: (answers: string[][]) => Promise<void>;
       cancel: (reason?: string) => Promise<void>;
     } = {
-      cancel: async (reason) => {
-        delete task.answer;
-        if (reason) emit("error", { text: reason });
-        phase(
-          reason ? "failed" : "cancelled",
-          undefined,
-          true,
-          reason ?? "创建者已取消",
-        );
-        await controls.stop?.().catch(() => {});
-      },
+      cancel: (reason) =>
+        terminate(reason ? "failed" : "cancelled", reason ?? "创建者已取消"),
     };
     active.set(id, task);
     const controls: Controls = {
       signal,
       emit,
       question: ({ id, questions }, answer) => {
+        if (signal.aborted) return;
         const question = { id, questions };
         phase("waiting_input", question);
         emit("question", question);
-        task.answer = async (answers) => {
+        task.answer = async function submit(answers) {
           delete task.answer;
+          try {
+            await answer(answers);
+          } catch (error) {
+            if (!signal.aborted && !task.answer) task.answer = submit;
+            throw error;
+          }
+          if (signal.aborted || task.answer) return;
           phase(repairs ? "repairing" : "running");
           emit("message", { role: "user", text: answers.flat().join("、") });
-          await answer(answers);
         };
       },
     };
@@ -268,11 +331,16 @@ export function taskRoutes(
         await services.develop(app, demoId, prompt, controls);
         signal.throwIfAborted();
         phase("verifying");
-        const issue = await services.verify(app, demoId, signal);
+        const issue = await services.verify(
+          app,
+          demoId,
+          signal,
+          started! + 600000 - elapsed,
+        );
         signal.throwIfAborted();
-        if (!issue) return phase("succeeded", undefined, true);
+        if (!issue) return phase("succeeded");
         emit("error", { text: issue });
-        if (repairs === 2) return phase("failed", undefined, true, issue);
+        if (repairs === 2) return phase("failed", undefined, issue);
         repairs++;
         phase("repairing");
         prompt = "请在当前工作空间修复以下验证问题，保留已有业务数据。" + issue;
@@ -282,8 +350,7 @@ export function taskRoutes(
         (error as { statusCode?: number })?.statusCode === 503
           ? "运行容量已满，请先停止其他作品"
           : "生成或验证服务异常，请检查模型配置和运行环境。";
-      emit("error", { text });
-      phase("failed", undefined, true, text);
+      if (!signal.aborted) await terminate("failed", text);
     }
   }
 }

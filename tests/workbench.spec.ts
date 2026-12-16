@@ -12,6 +12,7 @@ test("从首页生成、回答、查看源码和工具记录、追加修改并�
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
   await click("创建 Demo");
+  await expect(page.getByText(/仅支持预装依赖和平台模型/)).toBeVisible();
   await expect(page.getByText("Which color?").last()).toBeVisible({
     timeout: 20000,
   });
