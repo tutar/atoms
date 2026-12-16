@@ -94,11 +94,11 @@ async function command(
   if ((await task.inspect()).ExitCode !== 0) throw Error("command failed");
   return result;
 }
-async function start(id: string, fixture?: string) {
+async function start(id: string, runtimeToken: string, fixture?: string) {
   const target = await ensure(id);
   const container = docker.getContainer(target.containerId);
   if (fixture) {
-    if (!["static", "counter", "broken", "voting"].includes(fixture))
+    if (!["static", "counter", "broken", "voting", "model"].includes(fixture))
       throw Error();
     await command(container, ["cp", "-r", "/fixtures/" + fixture + "/.", "."]);
   }
@@ -121,7 +121,10 @@ async function start(id: string, fixture?: string) {
   await command(container, ["sh", "-c", "kill -9 -1 || true"], "demo");
   for (const step of [install, build])
     if (step) await command(container, ["sh", "-c", step]);
-  await command(container, ["sh", "-c", start], "demo", true);
+  await command(container, ["sh", "-c", start], "demo", true, [
+    "ATOMS_MODEL_URL=http://atoms-gateway:3002/runtime",
+    "ATOMS_MODEL_TOKEN=" + runtimeToken,
+  ]);
   return { ...target, port, healthPath };
 }
 async function cleanup(id: string, action: string) {
@@ -242,7 +245,12 @@ manager.post<{ Params: { id: string }; Body: { path?: string } }>(
 const pending = new Map<string, Promise<unknown>>();
 manager.post<{
   Params: { id: string; action: string };
-  Body: { fixture?: string; token: string; password: string };
+  Body: {
+    runtimeToken: string;
+    fixture?: string;
+    token: string;
+    password: string;
+  };
 }>("/:id/:action", async (req, reply) => {
   const { id, action } = req.params;
   if (
@@ -280,7 +288,7 @@ manager.post<{
         case "ensure":
           return ensure(id);
         case "start":
-          return start(id, req.body?.fixture);
+          return start(id, req.body.runtimeToken, req.body?.fixture);
         default:
           return cleanup(id, action);
       }

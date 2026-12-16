@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { setTimeout as delay } from "node:timers/promises";
 import { demos, eq } from "@atoms/database";
@@ -47,7 +48,11 @@ export async function launch(
   await status("starting");
   try {
     recordContainer(app, id, await manager(id, "ensure"));
-    const target = await manager(id, "start", { fixture });
+    const runtimeToken = randomBytes(32).toString("hex");
+    app.sqlite
+      .prepare("INSERT OR REPLACE INTO runtime_grants VALUES(?,?)")
+      .run(id, runtimeToken);
+    const target = await manager(id, "start", { fixture, runtimeToken });
 
     const { host, port, healthPath, containerId } = target;
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -128,6 +133,15 @@ function lifecycle(app: FastifyInstance) {
   }
   const owner = { preHandler: app.requireDemo };
   const path = "/api/demos/:id";
+  app.get(path + "/usage", owner, async (req) => {
+    const totals =
+      sqlite.prepare(`SELECT count(*) calls, coalesce(sum(input_tokens),0) inputTokens,
+      coalesce(sum(output_tokens),0) outputTokens FROM model_usage WHERE demo_id=? AND purpose=?`);
+    return {
+      runtime: totals.get(req.demo.id, "runtime"),
+      development: totals.get(req.demo.id, "development"),
+    };
+  });
   app.post(path + "/wake", owner, async (req) => {
     await wake(req.demo.id);
     return { ...req.demo, status: status(req.demo.id) };

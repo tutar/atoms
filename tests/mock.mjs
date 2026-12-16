@@ -49,6 +49,13 @@ const mock = createServer(async (req, res) => {
     b.model !== "mock-model"
   )
     return res.writeHead(400).end();
+  if (b.messages[0]?.content === "推荐一份午餐")
+    return res.end(
+      JSON.stringify({
+        choices: [{ message: { content: "今天吃面" } }],
+        usage: { prompt_tokens: 12, completion_tokens: 4 },
+      }),
+    );
   const messages = JSON.stringify(b.messages);
   const exhaust = messages.includes("TEST_BUDGET");
   const aux = !b.tools?.length;
