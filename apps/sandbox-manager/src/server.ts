@@ -21,7 +21,11 @@ async function ensure(id: string) {
       ],
     },
   });
-  if (!info.Containers?.[api.Id]) await network.connect({ Container: api.Id });
+  if (!info.Containers?.[api.Id])
+    await network.connect({
+      Container: api.Id,
+      EndpointConfig: { Aliases: ["atoms-gateway"] },
+    });
   const container = docker.getContainer(host);
   const state = await container.inspect().catch(async (error) => {
     if (error.statusCode !== 404) throw error;
@@ -49,6 +53,7 @@ async function command(
   Cmd: string[],
   User = "node",
   detached = false,
+  env: string[] = [],
 ) {
   const task = await container.exec({
     Cmd,
@@ -56,7 +61,7 @@ async function command(
     Tty: true,
     AttachStdout: !detached,
     AttachStderr: !detached,
-    Env: ["HOME=/home/" + User],
+    Env: ["HOME=/home/" + User, ...env],
   });
   const stream = await task.start({ Detach: detached, Tty: true });
   if (detached) return "";
@@ -94,18 +99,85 @@ async function start(id: string, fixture?: string) {
   await command(container, ["sh", "-c", start], "demo", true);
   return { ...target, port, healthPath };
 }
+async function agent(id: string, token: string, password: string) {
+  const target = await ensure(id);
+  const config = {
+    model: "atoms/default",
+    small_model: "atoms/default",
+    enabled_providers: ["atoms"],
+    provider: {
+      atoms: {
+        npm: "@ai-sdk/openai-compatible",
+        name: "Atoms",
+        options: { baseURL: "http://atoms-gateway:3002/v1", apiKey: token },
+        models: {
+          default: {
+            name: "Default",
+            tool_call: true,
+            limit: { context: 128000, output: 8192 },
+          },
+        },
+      },
+    },
+    permission: {
+      "*": "deny",
+      read: "allow",
+      glob: "allow",
+      grep: "allow",
+      list: "allow",
+      bash: "allow",
+      edit: "allow",
+      question: "allow",
+      todowrite: "allow",
+    },
+    autoupdate: false,
+    share: "disabled",
+  };
+  await command(
+    docker.getContainer(target.containerId),
+    [
+      "flock",
+      "-n",
+      "/home/node/agent.lock",
+      "opencode",
+      "serve",
+      "--hostname",
+      "0.0.0.0",
+      "--port",
+      "4096",
+    ],
+    "node",
+    true,
+    [
+      "OPENCODE_CONFIG_CONTENT=" + JSON.stringify(config),
+      "OPENCODE_SERVER_PASSWORD=" + password,
+      "OPENCODE_ENABLE_QUESTION_TOOL=1",
+      "OPENCODE_DISABLE_DEFAULT_PLUGINS=1",
+      "OPENCODE_DISABLE_MODELS_FETCH=1",
+      "OPENCODE_DISABLE_AUTOUPDATE=1",
+    ],
+  );
+  return target;
+}
 const pending = new Map<string, Promise<unknown>>();
 manager.post<{
   Params: { id: string; action: string };
-  Body: { fixture?: string };
+  Body: { fixture?: string; token: string; password: string };
 }>("/:id/:action", async (req, reply) => {
   const { id, action } = req.params;
-  if (!/^[a-f0-9-]{36}$/.test(id) || !["ensure", "start"].includes(action))
+  if (
+    !/^[a-f0-9-]{36}$/.test(id) ||
+    !["ensure", "start", "agent"].includes(action)
+  )
     return reply.code(400).send();
   const current = (pending.get(id) ?? Promise.resolve())
     .catch(() => {})
     .then(() =>
-      action === "ensure" ? ensure(id) : start(id, req.body?.fixture),
+      action === "agent"
+        ? agent(id, req.body.token, req.body.password)
+        : action === "ensure"
+          ? ensure(id)
+          : start(id, req.body?.fixture),
     );
   pending.set(id, current);
   try {

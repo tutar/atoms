@@ -32,6 +32,24 @@ export function openDatabase(path: string) {
  CREATE TABLE IF NOT EXISTS sandboxes(
  demo_id TEXT PRIMARY KEY REFERENCES demos(id) ON DELETE CASCADE, container_id TEXT NOT NULL,
  host TEXT NOT NULL,port INTEGER NOT NULL,last_access INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS generation_tasks(
+ id TEXT PRIMARY KEY, demo_id TEXT NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
+ prompt TEXT NOT NULL,request_id TEXT,status TEXT NOT NULL,question TEXT,
+ created_at INTEGER NOT NULL,finished_at INTEGER,UNIQUE(demo_id,request_id));
+ CREATE UNIQUE INDEX IF NOT EXISTS active_task ON generation_tasks(demo_id) WHERE finished_at IS NULL;
+ CREATE TABLE IF NOT EXISTS agent_sessions(
+ demo_id TEXT PRIMARY KEY REFERENCES demos(id) ON DELETE CASCADE,
+ session_id TEXT,token TEXT UNIQUE NOT NULL,password TEXT NOT NULL,updated_at INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS session_events(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,demo_id TEXT NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
+ task_id TEXT NOT NULL REFERENCES generation_tasks(id) ON DELETE CASCADE,
+ type TEXT NOT NULL,content TEXT NOT NULL,created_at INTEGER NOT NULL);
+ CREATE INDEX IF NOT EXISTS replay ON session_events(demo_id,seq);
+ CREATE TABLE IF NOT EXISTS model_usage(
+ demo_id TEXT NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
+ task_id TEXT REFERENCES generation_tasks(id) ON DELETE CASCADE,purpose TEXT NOT NULL,
+ input_tokens INTEGER NOT NULL,output_tokens INTEGER NOT NULL,created_at INTEGER NOT NULL);
+ CREATE INDEX IF NOT EXISTS by_task ON model_usage(task_id);
  CREATE INDEX IF NOT EXISTS recent ON demos(owner_id, updated_at DESC);
  `);
   // Drizzle maps positional values from the native Node SQLite driver.

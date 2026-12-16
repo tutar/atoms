@@ -1,0 +1,15 @@
+services:
+  api:
+    environment:
+      MODEL_BASE_URL: http://mock:45031/v1
+      MODEL_API_KEY: mock-platform-key
+      MODEL_ID: mock-model
+    depends_on: [manager, mock]
+  mock:
+    image: node:24-bookworm-slim
+    pull_policy: never
+    command: ["node", "/mock.mjs"]
+    volumes:
+      - ./tests/mock.mjs:/mock.mjs:ro
+  web:
+    ports: !override ["127.0.0.1:8305:80"]

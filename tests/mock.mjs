@@ -1,0 +1,95 @@
+import { createServer } from "node:http";
+const filePath = "/workspace/app/index.html";
+const steps = [
+  [
+    "question",
+    {
+      questions: [
+        {
+          header: "Color",
+          question: "Which color?",
+          options: [
+            { label: "Blue", description: "Cool" },
+            { label: "Red", description: "Warm" },
+          ],
+        },
+      ],
+    },
+  ],
+  ["write", { filePath, content: "Hello Blue" }],
+  [
+    "write",
+    {
+      filePath: "/workspace/app/atoms.json",
+      content: JSON.stringify({
+        name: "Hello",
+        start: "python3 -m http.server 8080",
+        port: 8080,
+        healthPath: "/",
+      }),
+    },
+  ],
+  ["edit", { filePath, oldString: "Blue", newString: "Green" }],
+  ["bash", { command: "cat index.html", description: "Confirm text" }],
+];
+
+const mock = createServer(async (req, res) => {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const b = JSON.parse(body);
+  if (
+    req.url != "/v1/chat/completions" ||
+    req.headers.authorization !== "Bearer mock-platform-key" ||
+    b.model !== "mock-model"
+  )
+    return res.writeHead(400).end();
+  let n = b.messages.filter((x) => x.role === "tool").length;
+  if (n === 3 && !JSON.stringify(b.messages).includes("green")) n = 20;
+  if (n === 5) n = JSON.stringify(b.messages).includes("pause") ? 0 : 20;
+  const aux = !b.tools?.length;
+  const [name, input] = aux ? [] : (steps[n++] ?? []);
+  const data = name
+    ? {
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_" + n,
+            type: "function",
+            function: { name, arguments: JSON.stringify(input) },
+          },
+        ],
+      }
+    : { content: aux ? "Auxiliary" : "Done" };
+  const stream = (delta, finish_reason = null) => ({
+    id: "chatcmpl-abc",
+    created: Math.floor(Date.now() / 1000),
+    model: b.model,
+    object: "chat.completion.chunk",
+    choices: [{ index: 0, delta, finish_reason }],
+    ...(finish_reason
+      ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }
+      : {}),
+  });
+  if (!b.stream)
+    return res
+      .writeHead(200, { "Content-Type": "application/json" })
+      .end(
+        JSON.stringify({
+          object: "chat.completion",
+          choices: [
+            {
+              index: 0,
+              message: { role: "assistant", ...data },
+              finish_reason: "stop",
+            },
+          ],
+        }),
+      );
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  for (const c of [
+    stream({ role: "assistant", ...data }),
+    stream({}, name ? "tool_calls" : "stop"),
+  ])
+    res.write("data: " + JSON.stringify(c) + "\n\n");
+  res.end("data: [DONE]\n\n");
+}).listen(45031);
