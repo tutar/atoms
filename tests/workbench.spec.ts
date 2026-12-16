@@ -21,6 +21,9 @@ test("从首页生成、回答、查看源码和工具记录、追加修改并�
     .frameLocator('iframe[title="Demo 预览"]')
     .locator("body");
   await expect(preview).toContainText("Hello Blue", { timeout: 20000 });
+  await expect(page.getByText("已完成", { exact: true })).toHaveCount(1, {
+    timeout: 15000,
+  });
   await expect(page.getByText(/输入 [1-9].*输出 [1-9]/)).toBeVisible();
   await click("代码");
   await click("index.html");
@@ -41,6 +44,9 @@ test("从首页生成、回答、查看源码和工具记录、追加修改并�
   await expect(terminal.getByRole("textbox")).toHaveCount(0);
   await click("预览");
   await expect(preview).toContainText("Hello Green", { timeout: 20000 });
+  await expect(page.getByText("已完成", { exact: true })).toHaveCount(2, {
+    timeout: 15000,
+  });
   // Disconnect after the first event and let the browser resume the real stream.
   let disconnected = false;
   let resumed = false;
