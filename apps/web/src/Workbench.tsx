@@ -1,11 +1,121 @@
 import type { Demo } from "@atoms/shared";
-export default function Workbench({ demo }: { demo: Demo }) {
+import { useState } from "react";
+import {
+  Monitor,
+  Tablet,
+  Smartphone,
+  RefreshCw,
+  ExternalLink,
+  GripVertical,
+} from "lucide-react";
+export function Preview({ id, width = 0 }: { id: string; width?: number }) {
   return (
-    <main className="max-w-3xl mx-auto p-8">
-      <h2 className="text-sm text-slate-500 mb-3">初始需求</h2>
-      <p className="rounded-xl p-5 bg-violet-50 whitespace-pre-wrap wrap-anywhere">
-        {demo.prompt}
-      </p>
+    <iframe
+      title="Demo 预览"
+      className="h-full mx-auto max-w-full bg-white"
+      style={{ width: width || "100%" }}
+      sandbox="allow-scripts allow-forms"
+      src={"/runtime/" + id + "/"}
+    />
+  );
+}
+const devices = [
+  ["桌面", Monitor, 0],
+  ["平板", Tablet, 768],
+  ["手机", Smartphone, 390],
+] as const;
+export default function Workbench({ demo }: { demo: Demo }) {
+  const [split, setSplit] = useState(34);
+  const [width, setWidth] = useState(0);
+  const [version, refresh] = useState(0);
+  const ready = demo.status === "ready";
+  function resize(value: number) {
+    setSplit(Math.min(62, Math.max(22, Math.round(value))));
+  }
+  return (
+    <main className="flex flex-col md:flex-row h-[calc(100dvh-64px)]">
+      <section
+        className="p-6 overflow-auto max-md:!w-full max-md:max-h-48"
+        style={{ width: split + "%" }}
+      >
+        <h2 className="text-sm text-slate-500 mb-3">初始需求</h2>
+        <p className="rounded-xl p-5 bg-violet-50 whitespace-pre-wrap wrap-anywhere">
+          {demo.prompt}
+        </p>
+      </section>
+      <div
+        role="separator"
+        aria-label="调整分栏"
+        aria-orientation="vertical"
+        aria-valuenow={split}
+        aria-valuemin={22}
+        aria-valuemax={62}
+        tabIndex={0}
+        className="hidden md:grid w-3 place-items-center cursor-col-resize bg-slate-100 text-slate-400 hover:bg-violet-100 touch-none"
+        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId))
+            resize((e.clientX / innerWidth) * 100);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft") resize(split - 3);
+          if (e.key === "ArrowRight") resize(split + 3);
+        }}
+      >
+        <GripVertical size={12} />
+      </div>
+      <section className="flex flex-col flex-1 min-w-0 bg-slate-100">
+        <div className="flex flex-wrap items-center gap-1 bg-white px-4 py-2 text-sm text-slate-600">
+          <strong className="mr-auto">预览</strong>
+          {ready && (
+            <>
+              <span className="text-emerald-700 mr-3">已就绪</span>
+              {devices.map(([label, Icon, size]) => (
+                <button
+                  className="rounded-md p-2 aria-pressed:bg-violet-100 aria-pressed:text-violet-700 hover:bg-slate-100"
+                  key={label}
+                  aria-label={label}
+                  title={label}
+                  aria-pressed={width === size}
+                  onClick={() => setWidth(size)}
+                >
+                  <Icon size={17} />
+                </button>
+              ))}
+              <button
+                aria-label="刷新"
+                title="刷新"
+                className="p-2 hover:text-violet-700"
+                onClick={() => refresh(version + 1)}
+              >
+                <RefreshCw size={17} />
+              </button>
+              <a
+                href={"/preview/" + demo.id + "/"}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1 hover:text-violet-700"
+              >
+                <ExternalLink size={16} />
+                独立打开
+              </a>
+            </>
+          )}
+        </div>
+        <div className="flex-1 min-h-0 p-3">
+          {ready ? (
+            <Preview key={version} id={demo.id} width={width} />
+          ) : demo.status === "failed" ? (
+            <p role="alert">应用启动失败，请检查运行配置与就绪路径。</p>
+          ) : (
+            <p className="grid place-items-center h-full text-slate-500 text-sm">
+              {demo.status === "starting"
+                ? "正在启动…"
+                : "作品启动后将在这里显示"}
+            </p>
+          )}
+        </div>
+      </section>
     </main>
   );
 }

@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import type { Demo } from "@atoms/shared";
 import { api } from "./api";
-import Workbench from "./Workbench";
+import Workbench, { Preview } from "./Workbench";
 import "./style.css";
 
 const examples = [
@@ -252,7 +252,16 @@ function Editor({ id }: { id: string }) {
     </>
   );
 }
+const preview = location.pathname.match(/^\/preview\/([\w-]+)\/?$/)?.[1];
 const id = location.pathname.match(/^\/demo\/([\w-]+)\/?$/)?.[1];
 createRoot(document.getElementById("root")!).render(
-  id ? <Editor id={id} /> : <Home />,
+  preview ? (
+    <main className="h-dvh">
+      <Preview id={preview} />
+    </main>
+  ) : id ? (
+    <Editor id={id} />
+  ) : (
+    <Home />
+  ),
 );

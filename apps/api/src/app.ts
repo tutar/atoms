@@ -1,3 +1,4 @@
+import { runtimeRoutes } from "./runtime.ts";
 import Fastify, { type FastifyRequest, type FastifyReply } from "fastify";
 import cookie from "@fastify/cookie";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
@@ -127,5 +128,6 @@ export function buildApp({
       return { ...req.demo, ...changes };
     },
   );
+  runtimeRoutes(app);
   return app;
 }

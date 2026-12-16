@@ -1,0 +1,1 @@
+{"name":"计数器","install":"node --version","build":"node --check server.mjs","start":"node server.mjs","port":8082,"healthPath":"/health"}

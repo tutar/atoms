@@ -2,6 +2,7 @@ FROM node:24-bookworm-slim AS workspace
 WORKDIR /atoms
 RUN npm install -g pnpm@10.34.10
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/sandbox-manager/package.json apps/sandbox-manager/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/database/package.json packages/database/
@@ -25,3 +26,7 @@ RUN pnpm build
 FROM caddy:2-alpine AS web
 COPY docker/caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=frontend /atoms/apps/web/dist /srv
+
+FROM workspace AS manager
+COPY apps/sandbox-manager/src apps/sandbox-manager/src
+CMD ["node","--import","tsx","apps/sandbox-manager/src/server.ts"]
