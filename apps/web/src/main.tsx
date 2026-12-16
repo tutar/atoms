@@ -252,7 +252,9 @@ function Editor({ id }: { id: string }) {
     </>
   );
 }
-const preview = location.pathname.match(/^\/preview\/([\w-]+)\/?$/)?.[1];
+const preview = location.pathname.match(
+  /^\/(?:preview|share)\/([\w-]+)\/?$/,
+)?.[1];
 const id = location.pathname.match(/^\/demo\/([\w-]+)\/?$/)?.[1];
 createRoot(document.getElementById("root")!).render(
   preview ? (

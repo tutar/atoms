@@ -9,3 +9,4 @@ USER node
 CMD ["sleep","infinity"]
 COPY counter /fixtures/counter
 COPY broken /fixtures/broken
+COPY voting /fixtures/voting

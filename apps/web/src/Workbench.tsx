@@ -91,6 +91,14 @@ export default function Workbench({ demo }: { demo: Demo }) {
                 <RefreshCw size={17} />
               </button>
               <a
+                href={"/share/" + demo.id + "/"}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="primary"
+              >
+                分享链接
+              </a>
+              <a
                 href={"/preview/" + demo.id + "/"}
                 target="_blank"
                 rel="noopener noreferrer"

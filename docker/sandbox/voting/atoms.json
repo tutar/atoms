@@ -1,0 +1,6 @@
+{
+  "name": "午餐投票",
+  "start": "node server.mjs",
+  "port": 8083,
+  "healthPath": "/health"
+}
