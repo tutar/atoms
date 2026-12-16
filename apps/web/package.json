@@ -1,0 +1,22 @@
+{
+  "name": "@atoms/web",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@atoms/shared": "workspace:*",
+    "react": "^19",
+    "react-dom": "^19",
+    "lucide-react": "^0.550"
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite"
+  },
+  "devDependencies": {
+    "vite": "^7",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@tailwindcss/vite": "^4",
+    "tailwindcss": "^4"
+  }
+}

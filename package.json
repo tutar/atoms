@@ -1,0 +1,20 @@
+{
+  "name": "atoms",
+  "private": true,
+  "type": "module",
+  "dependencies": {},
+  "packageManager": "pnpm@10.34.10",
+  "scripts": {
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:e2e": "playwright test",
+    "build": "pnpm --filter @atoms/web build",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@playwright/test": "^1.56",
+    "typescript": "^5.9",
+    "tsx": "^4.20",
+    "prettier": "^3"
+  }
+}

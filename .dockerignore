@@ -1,0 +1,13 @@
+**
+!package.json
+!pnpm-*.yaml
+!apps
+!apps/**
+!packages
+!packages/**
+!docker
+!docker/**
+**/node_modules
+**/dist
+**/.env*
+**/*.sqlite*

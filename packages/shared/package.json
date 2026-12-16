@@ -1,0 +1,7 @@
+{
+  "name": "@atoms/shared",
+  "private": true,
+  "type": "module",
+  "dependencies": {},
+  "exports": "./src/index.ts"
+}
