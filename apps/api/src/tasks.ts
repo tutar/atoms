@@ -16,14 +16,48 @@ function safe(data: object) {
       : v,
   );
 }
-export function taskRoutes(app: FastifyInstance) {
+async function verify(
+  app: FastifyInstance,
+  demoId: string,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  try {
+    await launch(app, demoId);
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode === 503) throw error;
+    return "启动失败，请检查 atoms.json、构建命令、服务监听地址、端口和就绪路径。";
+  }
+  signal.throwIfAborted();
+  const res = await fetch(process.env.VERIFIER_URL + "/" + demoId, {
+    method: "POST",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+  });
+  if (!res.ok) throw Error();
+  switch (await res.text()) {
+    case "ok":
+      return;
+    case "blank":
+      return "页面白屏，请检查挂载节点、脚本相对路径和首屏内容。";
+    case "exception":
+      return "首次渲染异常，请检查脚本报错和未处理的异步错误。";
+    case "http":
+      return "首页请求失败，请检查根路径响应。";
+    default:
+      throw Error();
+  }
+}
+export type TaskServices = { develop: typeof develop; verify: typeof verify };
+export function taskRoutes(
+  app: FastifyInstance,
+  services: TaskServices = { develop, verify },
+) {
   const { sqlite } = app;
   const route = "/api/demos/:id/tasks";
   const owner = { preHandler: app.requireDemo };
   const list = (demoId: string) =>
     sqlite
       .prepare(
-        `SELECT id,demo_id demoId,prompt,status,question,created_at createdAt,
+        `SELECT id,demo_id demoId,prompt,status,question,repairs,reason,elapsed_ms elapsedMs,created_at createdAt,
  (SELECT count(*) FROM model_usage WHERE task_id=id) calls,
  (SELECT coalesce(sum(input_tokens),0) FROM model_usage WHERE task_id=id) inputTokens,
  (SELECT coalesce(sum(output_tokens),0) FROM model_usage WHERE task_id=id) outputTokens
@@ -77,16 +111,19 @@ export function taskRoutes(app: FastifyInstance) {
  BEGIN;
  INSERT INTO session_events(demo_id,task_id,type,content,created_at)
  SELECT demo_id,id,'done','{"status":"interrupted"}',unixepoch()*1000 FROM generation_tasks WHERE finished_at IS NULL;
- UPDATE generation_tasks SET status='interrupted',question=NULL,finished_at=unixepoch()*1000 WHERE finished_at IS NULL;
+ UPDATE generation_tasks SET status='interrupted',reason='服务重启',question=NULL,finished_at=unixepoch()*1000 WHERE finished_at IS NULL;
  COMMIT;
  `);
   const active = new Map<
     string,
     {
       answer?: (answers: string[][]) => Promise<void>;
-      cancel: () => Promise<void>;
+      cancel: (reason?: string) => Promise<void>;
     }
   >();
+  app.decorate("exhaustTask", (id: string) => {
+    void active.get(id)?.cancel("生成任务的 Token 预算已耗尽。");
+  });
   app.post<{ Params: { id: string }; Body: { answers: string[][] } }>(
     "/api/tasks/:id/answer",
     async (req, reply) => {
@@ -133,6 +170,16 @@ export function taskRoutes(app: FastifyInstance) {
     );
   }
   async function run(id: string, demoId: string, prompt: string) {
+    let repairs = 0;
+    let elapsed = 0;
+    let started: number | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    function timeout() {
+      const reason = "生成时间达到 10 分钟，已停止。";
+      emit("error", { text: reason });
+      phase("timed_out", undefined, true, reason);
+      void controls.stop?.().catch(() => {});
+    }
     const controller = new AbortController();
     const { signal } = controller;
     function emit(type: string, data: object) {
@@ -143,16 +190,32 @@ export function taskRoutes(app: FastifyInstance) {
         )
         .run(demoId, id, type, safe(data), Date.now());
     }
-    function phase(status: string, question?: object, done = false) {
+    function phase(
+      status: string,
+      question?: object,
+      done = false,
+      reason?: string,
+    ) {
       if (signal.aborted) return;
+      clearTimeout(timer);
+      const now = Date.now();
+      if (started !== undefined) elapsed += Math.max(0, now - started);
+      started = undefined;
+      if (!done && !question) {
+        started = now;
+        timer = setTimeout(timeout, 600000 - elapsed);
+      }
       sqlite
         .prepare(
-          "UPDATE generation_tasks SET status=?,question=?,finished_at=? WHERE id=?",
+          "UPDATE generation_tasks SET status=?,question=?,finished_at=?,repairs=?,reason=?,elapsed_ms=? WHERE id=?",
         )
         .run(
           status,
           question ? safe(question) : null,
           done ? Date.now() : null,
+          repairs,
+          reason ?? null,
+          elapsed,
           id,
         );
       sqlite
@@ -166,11 +229,17 @@ export function taskRoutes(app: FastifyInstance) {
     }
     const task: {
       answer?: (answers: string[][]) => Promise<void>;
-      cancel: () => Promise<void>;
+      cancel: (reason?: string) => Promise<void>;
     } = {
-      cancel: async () => {
+      cancel: async (reason) => {
         delete task.answer;
-        phase("cancelled", undefined, true);
+        if (reason) emit("error", { text: reason });
+        phase(
+          reason ? "failed" : "cancelled",
+          undefined,
+          true,
+          reason ?? "创建者已取消",
+        );
         await controls.stop?.().catch(() => {});
       },
     };
@@ -184,7 +253,7 @@ export function taskRoutes(app: FastifyInstance) {
         emit("question", question);
         task.answer = async (answers) => {
           delete task.answer;
-          phase("running");
+          phase(repairs ? "repairing" : "running");
           emit("message", { role: "user", text: answers.flat().join("、") });
           await answer(answers);
         };
@@ -193,15 +262,26 @@ export function taskRoutes(app: FastifyInstance) {
     emit("message", { role: "user", text: prompt });
     phase("running");
     try {
-      if (!process.env.MANAGER_URL) throw Error();
-      await develop(app, demoId, prompt, controls);
-      signal.throwIfAborted();
-      phase("verifying");
-      await launch(app, demoId);
-      phase("succeeded", undefined, true);
-    } catch {
-      emit("error", { text: "生成或启动失败，请检查模型配置与应用启动命令。" });
-      phase("failed", undefined, true);
+      for (;;) {
+        await services.develop(app, demoId, prompt, controls);
+        signal.throwIfAborted();
+        phase("verifying");
+        const issue = await services.verify(app, demoId, signal);
+        signal.throwIfAborted();
+        if (!issue) return phase("succeeded", undefined, true);
+        emit("error", { text: issue });
+        if (repairs === 2) return phase("failed", undefined, true, issue);
+        repairs++;
+        phase("repairing");
+        prompt = "请在当前工作空间修复以下验证问题，保留已有业务数据。" + issue;
+      }
+    } catch (error) {
+      const text =
+        (error as { statusCode?: number })?.statusCode === 503
+          ? "运行容量已满，请先停止其他作品"
+          : "生成或验证服务异常，请检查模型配置和运行环境。";
+      emit("error", { text });
+      phase("failed", undefined, true, text);
     }
   }
 }

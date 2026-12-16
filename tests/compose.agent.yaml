@@ -12,4 +12,4 @@ services:
     volumes:
       - ./tests/mock.mjs:/mock.mjs:ro
   web:
-    ports: !override ["127.0.0.1:8305:80"]
+    ports: !override ["127.0.0.1:${PORT:-8305}:80"]

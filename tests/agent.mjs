@@ -3,11 +3,17 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 let cookie = "";
 async function api(path, payload, status = 200) {
-  const r = await fetch("http://127.0.0.1:8305" + path, {
-    method: payload ? "POST" : "GET",
-    headers: { cookie, ...(payload && { "content-type": "application/json" }) },
-    body: JSON.stringify(payload),
-  });
+  const r = await fetch(
+    "http://127.0.0.1:" + (process.env.PORT ?? 8305) + path,
+    {
+      method: payload ? "POST" : "GET",
+      headers: {
+        cookie,
+        ...(payload && { "content-type": "application/json" }),
+      },
+      body: JSON.stringify(payload),
+    },
+  );
   cookie = r.headers.get("set-cookie")?.split(";")[0] ?? cookie;
   const data = await r.text();
   assert.equal(r.status, status, data);
@@ -17,8 +23,6 @@ async function api(path, payload, status = 200) {
 }
 const { id } = await api("/api/demos", { prompt: "hello" }, 201);
 const url = "/api/demos/" + id + "/tasks";
-const task = await api(url, { prompt: "hello" }, 202);
-await api(url, { prompt: "duplicate" }, 409);
 async function until(status) {
   for (let i = 0; i < 160; i++) {
     const latest = (await api(url)).at(-1);
@@ -28,20 +32,34 @@ async function until(status) {
   }
   assert.fail("Timeout waiting for " + status);
 }
-assert.equal(
-  (await until("waiting_input")).question.questions[0].question,
-  "Which color?",
-);
-await api("/api/tasks/" + task.id + "/answer", { answers: [["Blue"]] });
-const done = await until("succeeded");
-assert.ok(done.inputTokens >= 30 && done.outputTokens >= 15);
-assert.equal(await api("/runtime/" + id + "/"), "Hello Blue");
-await api(url, { prompt: "green" }, 202);
-await until("succeeded");
-assert.equal(await api("/runtime/" + id + "/"), "Hello Green");
-const third = await api(url, { prompt: "pause" }, 202);
-await until("waiting_input");
-await api("/api/tasks/" + third.id + "/cancel", {});
-await until("cancelled");
-assert.equal(await api("/runtime/" + id + "/"), "Hello Green");
-console.log("Generation, clarification, modification, cancellation passed");
+if (process.env.TASK_TOKEN_BUDGET === "1000") {
+  await api(url, { prompt: "TEST_RENDER" }, 202);
+  const fixed = await until("succeeded");
+  assert.equal(fixed.repairs, 2);
+  assert.equal(await api("/runtime/" + id + "/"), "Fixed");
+  await api(url, { prompt: "TEST_BUDGET" }, 202);
+  const exhausted = await until("failed");
+  assert.match(exhausted.reason, /Token/);
+  assert.equal(exhausted.repairs, 0);
+  console.log("Repair and token budget passed");
+} else {
+  const task = await api(url, { prompt: "hello" }, 202);
+  await api(url, { prompt: "duplicate" }, 409);
+  assert.equal(
+    (await until("waiting_input")).question.questions[0].question,
+    "Which color?",
+  );
+  await api("/api/tasks/" + task.id + "/answer", { answers: [["Blue"]] });
+  const done = await until("succeeded");
+  assert.ok(done.inputTokens >= 30 && done.outputTokens >= 15);
+  assert.equal(await api("/runtime/" + id + "/"), "Hello Blue");
+  await api(url, { prompt: "green" }, 202);
+  await until("succeeded");
+  assert.equal(await api("/runtime/" + id + "/"), "Hello Green");
+  const third = await api(url, { prompt: "pause" }, 202);
+  await until("waiting_input");
+  await api("/api/tasks/" + third.id + "/cancel", {});
+  await until("cancelled");
+  assert.equal(await api("/runtime/" + id + "/"), "Hello Green");
+  console.log("Generation, clarification, modification, cancellation passed");
+}

@@ -1,7 +1,10 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { Readable } from "node:stream";
 
-export function gateway({ sqlite }: FastifyInstance) {
+export function gateway({ sqlite, exhaustTask }: FastifyInstance) {
+  const budget = Number(process.env.TASK_TOKEN_BUDGET ?? 0);
+  if (!Number.isSafeInteger(budget) || budget < 0)
+    throw Error("Invalid TASK_TOKEN_BUDGET");
   const service = Fastify({ bodyLimit: 16 * 1024 * 1024 });
   service.post<{ Body: Record<string, unknown> }>(
     "/v1/chat/completions",
@@ -72,6 +75,15 @@ export function gateway({ sqlite }: FastifyInstance) {
           inspect(line + decoder.decode());
         } finally {
           record.run(grant!.demo, grant!.task, input, output, Date.now());
+          if (budget) {
+            const used = sqlite
+              .prepare(
+                "SELECT sum(input_tokens+output_tokens) tokens FROM model_usage WHERE task_id=? AND purpose='development'",
+              )
+              .get(grant!.task);
+            if (Number(used?.tokens) >= budget)
+              exhaustTask(String(grant!.task));
+          }
         }
       }
       return reply
