@@ -1,0 +1,6 @@
+{
+  "name": "午餐建议",
+  "start": "node server.mjs",
+  "port": 8083,
+  "healthPath": "/health"
+}

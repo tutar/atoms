@@ -50,6 +50,9 @@ export function openDatabase(path: string) {
  task_id TEXT REFERENCES generation_tasks(id) ON DELETE CASCADE,purpose TEXT NOT NULL,
  input_tokens INTEGER NOT NULL,output_tokens INTEGER NOT NULL,created_at INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS by_task ON model_usage(task_id);
+ CREATE INDEX IF NOT EXISTS by_purpose ON model_usage(demo_id,purpose);
+ CREATE TABLE IF NOT EXISTS runtime_grants(
+ demo_id TEXT PRIMARY KEY REFERENCES demos(id) ON DELETE CASCADE,token TEXT NOT NULL UNIQUE);
  CREATE INDEX IF NOT EXISTS recent ON demos(owner_id, updated_at DESC);
  `);
   const columns = sqlite.prepare("PRAGMA table_info(generation_tasks)").all();

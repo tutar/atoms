@@ -19,6 +19,7 @@ services:
       MODEL_ID: ${MODEL_ID:-}
       MANAGER_URL: http://manager:3001
       TASK_TOKEN_BUDGET: ${TASK_TOKEN_BUDGET:-0}
+      RUNTIME_CALL_BUDGET: ${RUNTIME_CALL_BUDGET:-100}
       VERIFIER_URL: http://verifier:3003
       API_HOST: platform-api
     build:
