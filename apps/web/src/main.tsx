@@ -11,6 +11,9 @@ import {
   FolderOpen,
   ArrowLeft,
   Pencil,
+  Square,
+  RotateCw,
+  Trash2,
 } from "lucide-react";
 import type { Demo } from "@atoms/shared";
 import { api } from "./api";
@@ -184,10 +187,44 @@ function Editor({ id }: { id: string }) {
   const [error, setError] = useState("");
   const path = "/api/demos/" + id;
   useEffect(() => {
-    api<Demo>(path)
+    api<Demo>(path + "/wake", { method: "POST" })
       .then(setDemo)
-      .catch((e) => setError(e.message));
+      .catch((e) => {
+        setError(e.message);
+        void api<Demo>(path)
+          .then(setDemo)
+          .catch(() => {});
+      });
   }, [path]);
+  const [busy, setBusy] = useState(false);
+  async function manage(action: "stop" | "restart" | "delete") {
+    if (
+      action === "delete" &&
+      !confirm(
+        "确定永久删除这个作品？源代码、业务数据和开发会话都会删除，分享链接将失效。",
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      if (action === "delete") {
+        await api(path, {
+          method: "DELETE",
+          body: JSON.stringify({ confirm: id }),
+        });
+        location.replace("/");
+        return;
+      }
+      await api(path + "/" + action, { method: "POST" });
+      if (action === "restart") location.reload();
+      else setDemo(await api<Demo>(path));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function rename() {
     try {
       setDemo(
@@ -246,6 +283,38 @@ function Editor({ id }: { id: string }) {
               </button>
             </form>
           ))}
+        {demo && name === undefined && (
+          <div className="ml-auto flex items-center gap-3 shrink-0 text-sm text-slate-600">
+            {demo.status === "stopped" && <span>已停止运行</span>}
+            {demo.status !== "stopped" && (
+              <button
+                disabled={busy}
+                title="停止运行"
+                aria-label="停止运行"
+                onClick={() => manage("stop")}
+              >
+                <Square size={16} />
+              </button>
+            )}
+            <button
+              disabled={busy}
+              title="重启并重建运行环境"
+              aria-label="重启运行环境"
+              onClick={() => manage("restart")}
+            >
+              <RotateCw size={16} />
+            </button>
+            <button
+              disabled={busy}
+              className="hover:text-red-600"
+              title="删除作品"
+              aria-label="删除作品"
+              onClick={() => manage("delete")}
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        )}
       </header>
       {error && <p role="alert">{error}</p>}
       {demo && <Workbench demo={demo} />}

@@ -18,6 +18,7 @@ services:
       context: .
       target: manager
     environment:
+      MAX_RUNNING: ${MAX_RUNNING:-3}
       PROJECT: ${COMPOSE_PROJECT_NAME}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

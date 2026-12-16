@@ -6,6 +6,7 @@ export interface Target {
   containerId: string;
   port: number;
   healthPath: string;
+  running?: boolean;
 }
 export async function manager(id: string, action: string, body: object = {}) {
   const res = await fetch(process.env.MANAGER_URL + "/" + id + "/" + action, {
@@ -13,8 +14,24 @@ export async function manager(id: string, action: string, body: object = {}) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (res.status === 503)
+    throw Object.assign(Error("运行容量已满，请先停止其他作品"), {
+      statusCode: 503,
+    });
   if (!res.ok) throw Error("运行环境启动失败，请检查 atoms.json 和启动命令");
   return (await res.json()) as Target;
+}
+export function recordContainer(
+  { sqlite }: FastifyInstance,
+  id: string,
+  target: Target,
+) {
+  sqlite
+    .prepare(
+      `INSERT INTO sandboxes(demo_id,container_id,host,port,last_access) VALUES(?,?,?,0,?)
+ ON CONFLICT(demo_id) DO UPDATE SET container_id=excluded.container_id, host=excluded.host,last_access=excluded.last_access`,
+    )
+    .run(id, target.containerId, target.host, Date.now());
 }
 export async function launch(
   app: FastifyInstance,
@@ -29,7 +46,9 @@ export async function launch(
   }
   await status("starting");
   try {
+    recordContainer(app, id, await manager(id, "ensure"));
     const target = await manager(id, "start", { fixture });
+
     const { host, port, healthPath, containerId } = target;
     for (let attempt = 0; attempt < 30; attempt++) {
       const res = await fetch("http://" + host + ":" + port + healthPath, {
@@ -50,11 +69,130 @@ export async function launch(
     }
     throw Error("应用未通过 HTTP 就绪检查");
   } catch (error) {
-    await status("failed");
+    await status(
+      (error as { statusCode?: number }).statusCode === 503
+        ? "stopped"
+        : "failed",
+    );
     throw error;
   }
 }
+declare module "fastify" {
+  interface FastifyInstance {
+    runtimeChanges: Map<string, Promise<void>>;
+  }
+}
+
+function lifecycle(app: FastifyInstance) {
+  const { sqlite } = app;
+  const pending = new Map<string, Promise<void>>();
+  app.decorate("runtimeChanges", pending);
+  const active = (id: string) =>
+    sqlite
+      .prepare(
+        "SELECT 1 FROM generation_tasks WHERE demo_id=? AND finished_at IS NULL",
+      )
+      .get(id);
+  const touch = (id: string) =>
+    sqlite
+      .prepare("UPDATE sandboxes SET last_access=? WHERE demo_id=?")
+      .run(Date.now(), id);
+  const status = (id: string) =>
+    sqlite.prepare("SELECT status FROM demos WHERE id=?").get(id)?.status;
+  const stopped = (id: string) => {
+    sqlite
+      .prepare(
+        "UPDATE demos SET status='stopped' WHERE id=? AND status='ready'",
+      )
+      .run(id);
+    sqlite
+      .prepare("UPDATE sandboxes SET last_access=0 WHERE demo_id=?")
+      .run(id);
+  };
+  function change(id: string, work: () => Promise<void>) {
+    const promise = work().finally(() => pending.delete(id));
+    pending.set(id, promise);
+    return promise;
+  }
+  async function stop(id: string) {
+    await manager(id, "stop");
+    stopped(id);
+  }
+  async function wake(id: string) {
+    await pending.get(id);
+    if (status(id) === "stopped" && !active(id)) {
+      await (pending.get(id) ??
+        change(id, () => launch(app, id).then(() => {})));
+    }
+    touch(id);
+  }
+  const owner = { preHandler: app.requireDemo };
+  const path = "/api/demos/:id";
+  app.post(path + "/wake", owner, async (req) => {
+    await wake(req.demo.id);
+    return { ...req.demo, status: status(req.demo.id) };
+  });
+  for (const action of ["stop", "restart", "delete"]) {
+    app.route<{ Body: { confirm?: string } }>({
+      method: action === "delete" ? "DELETE" : "POST",
+      url: action === "delete" ? path : path + "/" + action,
+      ...owner,
+      handler: async (req, reply) => {
+        const { id } = req.demo;
+        if (action === "delete" && req.body?.confirm !== id)
+          return reply.code(400).send({ message: "请确认删除作品" });
+        if (active(id) || pending.has(id))
+          return reply
+            .code(409)
+            .send({ message: "生成任务或运行操作尚未结束" });
+        await change(id, async () => {
+          if (action === "stop") return stop(id);
+          if (action === "delete") {
+            await manager(id, "delete");
+            sqlite.prepare("DELETE FROM demos WHERE id=?").run(id);
+          } else {
+            await manager(id, "rebuild");
+            stopped(id);
+            await launch(app, id);
+          }
+        });
+        return reply.code(204).send();
+      },
+    });
+  }
+  if (process.env.MANAGER_URL) {
+    app.addHook("onReady", async () => {
+      for (const row of sqlite
+        .prepare(
+          "SELECT demo_id,container_id FROM sandboxes WHERE last_access>0",
+        )
+        .all()) {
+        const id = String(row.demo_id);
+        const state = await manager(id, "inspect").catch(() => null);
+        if (state && (!state.running || state.containerId !== row.container_id))
+          stopped(id);
+      }
+    });
+    const timer = setInterval(() => {
+      for (const row of sqlite
+        .prepare(
+          "SELECT demo_id FROM sandboxes WHERE last_access>0 AND last_access<=?",
+        )
+        .all(Date.now() - 30 * 60_000)) {
+        const id = String(row.demo_id);
+        if (!pending.has(id) && !active(id))
+          void change(id, () => stop(id)).catch(() =>
+            app.log.warn("停止空闲作品失败"),
+          );
+      }
+    }, 60_000);
+    app.addHook("onClose", async () => clearInterval(timer));
+  }
+  return wake;
+}
+
 export function runtimeRoutes(app: FastifyInstance) {
+  const wake = lifecycle(app);
   if (process.env.ATOMS_FIXTURES === "1")
     app.post<{ Body: { fixture: string } }>(
       "/api/demos/:id/fixture",
@@ -63,7 +201,9 @@ export function runtimeRoutes(app: FastifyInstance) {
         try {
           await launch(app, req.demo.id, req.body.fixture);
           return { status: "ready" };
-        } catch {
+        } catch (error) {
+          if ((error as { statusCode?: number }).statusCode === 503)
+            throw error;
           return reply.code(502).send({ message: "示例启动失败" });
         }
       },
@@ -72,6 +212,7 @@ export function runtimeRoutes(app: FastifyInstance) {
     method: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     url: "/runtime/:id/*",
     handler: async (req, reply) => {
+      await wake(req.params.id);
       const target = app.sqlite
         .prepare(
           "SELECT host,port FROM sandboxes JOIN demos ON demos.id=demo_id WHERE demo_id=? AND status='ready'",

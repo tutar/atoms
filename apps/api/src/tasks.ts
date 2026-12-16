@@ -60,6 +60,8 @@ export function taskRoutes(app: FastifyInstance) {
           .get(demoId, requestId);
         if (previous) return list(demoId).find((x) => x.id === previous.id);
       }
+      if (app.runtimeChanges.has(demoId))
+        return reply.code(409).send({ message: "请等待运行操作完成" });
       const id = randomUUID();
       const result = sqlite
         .prepare(

@@ -4,7 +4,28 @@ import Fastify from "fastify";
 const docker = new Docker();
 const project = process.env.PROJECT!;
 const manager = Fastify();
-async function ensure(id: string) {
+const prefix = project + "-demo-";
+const capacity = Number(process.env.MAX_RUNNING || 3);
+class CapacityError extends Error {}
+// Serialize admission across Demos until Docker reports the newly started container.
+let admission = Promise.resolve();
+function ensure(id: string) {
+  const target = admission.then(() => provision(id));
+  admission = target.then(
+    () => {},
+    () => {},
+  );
+  return target;
+}
+async function provision(id: string) {
+  const running = await docker.listContainers({
+    filters: { name: ["^/" + prefix] },
+  });
+  if (
+    !running.some((c) => c.Names.includes("/" + prefix + id)) &&
+    running.length >= capacity
+  )
+    throw new CapacityError();
   const host = project + "-demo-" + id;
   const network = docker.getNetwork(host);
   const info = await network.inspect().catch(async (error) => {
@@ -74,7 +95,8 @@ async function start(id: string, fixture?: string) {
   const target = await ensure(id);
   const container = docker.getContainer(target.containerId);
   if (fixture) {
-    if (!["static", "counter", "broken", "voting"].includes(fixture)) throw Error();
+    if (!["static", "counter", "broken", "voting"].includes(fixture))
+      throw Error();
     await command(container, ["cp", "-r", "/fixtures/" + fixture + "/.", "."]);
   }
   const { name, start, install, build, port, healthPath } = JSON.parse(
@@ -98,6 +120,35 @@ async function start(id: string, fixture?: string) {
     if (step) await command(container, ["sh", "-c", step]);
   await command(container, ["sh", "-c", start], "demo", true);
   return { ...target, port, healthPath };
+}
+async function cleanup(id: string, action: string) {
+  const host = prefix + id;
+  const container = docker.getContainer(host);
+  function absent(error: { statusCode: number }) {
+    if (error.statusCode !== 404) throw error;
+  }
+  if (action === "stop") {
+    await container.stop({ t: 2 }).catch((e) => {
+      if (e.statusCode !== 304) absent(e);
+    });
+  } else {
+    await container.remove({ force: true }).catch(absent);
+    if (action === "delete") {
+      for (const suffix of ["-workspace", "-session"])
+        await docker
+          .getVolume(host + suffix)
+          .remove()
+          .catch(absent);
+      const network = docker.getNetwork(host);
+      const info = await network.inspect().catch(absent);
+      if (info) {
+        for (const Container of Object.keys(info.Containers ?? {}))
+          await network.disconnect({ Container, Force: true });
+        await network.remove();
+      }
+    }
+  }
+  return { ok: true };
 }
 async function agent(id: string, token: string, password: string) {
   const target = await ensure(id);
@@ -167,22 +218,49 @@ manager.post<{
   const { id, action } = req.params;
   if (
     !/^[a-f0-9-]{36}$/.test(id) ||
-    !["ensure", "start", "agent"].includes(action)
+    ![
+      "ensure",
+      "start",
+      "agent",
+      "stop",
+      "rebuild",
+      "delete",
+      "inspect",
+    ].includes(action)
   )
     return reply.code(400).send();
   const current = (pending.get(id) ?? Promise.resolve())
     .catch(() => {})
-    .then(() =>
-      action === "agent"
-        ? agent(id, req.body.token, req.body.password)
-        : action === "ensure"
-          ? ensure(id)
-          : start(id, req.body?.fixture),
-    );
+    .then(async () => {
+      switch (action) {
+        case "inspect": {
+          const state = await docker
+            .getContainer(prefix + id)
+            .inspect()
+            .catch((error) => {
+              if (error.statusCode !== 404) throw error;
+            });
+          if (state?.State.Running) await ensure(id);
+          return {
+            running: state?.State.Running ?? false,
+            containerId: state?.Id,
+          };
+        }
+        case "agent":
+          return agent(id, req.body.token, req.body.password);
+        case "ensure":
+          return ensure(id);
+        case "start":
+          return start(id, req.body?.fixture);
+        default:
+          return cleanup(id, action);
+      }
+    });
   pending.set(id, current);
   try {
     return await current;
   } catch (error) {
+    if (error instanceof CapacityError) return reply.code(503).send();
     console.error(error);
     return reply.code(502).send({ message: "运行环境启动失败" });
   } finally {
