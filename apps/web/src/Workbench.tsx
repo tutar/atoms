@@ -1,3 +1,6 @@
+import { Conversation, Terminal, useSession } from "./Session";
+import { lazy, Suspense } from "react";
+const Code = lazy(() => import("./Code"));
 import type { Demo } from "@atoms/shared";
 import { useState } from "react";
 import {
@@ -24,7 +27,19 @@ const devices = [
   ["平板", Tablet, 768],
   ["手机", Smartphone, 390],
 ] as const;
-export default function Workbench({ demo }: { demo: Demo }) {
+export default function Workbench({
+  demo,
+  onUpdate,
+}: {
+  demo: Demo;
+  onUpdate: (d: Demo) => void;
+}) {
+  const session = useSession(demo.id, onUpdate);
+  const [tab, setTab] = useState("预览");
+  const done = session.entries.findLast((e) => e.type === "done")?.seq ?? 0;
+  const change =
+    session.entries.findLast((e) => e.type === "file_change")?.seq ?? 0;
+
   const [split, setSplit] = useState(34);
   const [width, setWidth] = useState(0);
   const [version, refresh] = useState(0);
@@ -35,13 +50,10 @@ export default function Workbench({ demo }: { demo: Demo }) {
   return (
     <main className="flex flex-col md:flex-row h-[calc(100dvh-64px)]">
       <section
-        className="p-6 overflow-auto max-md:!w-full max-md:max-h-48"
+        className="flex flex-col min-h-0 max-md:!w-full max-md:h-[46%]"
         style={{ width: split + "%" }}
       >
-        <h2 className="text-sm text-slate-500 mb-3">初始需求</h2>
-        <p className="rounded-xl p-5 bg-violet-50 whitespace-pre-wrap wrap-anywhere">
-          {demo.prompt}
-        </p>
+        <Conversation session={session} demo={demo} />
       </section>
       <div
         role="separator"
@@ -64,10 +76,21 @@ export default function Workbench({ demo }: { demo: Demo }) {
       >
         <GripVertical size={12} />
       </div>
-      <section className="flex flex-col flex-1 min-w-0 bg-slate-100">
+      <section className="flex flex-col flex-1 min-w-0 min-h-0 bg-slate-100">
         <div className="flex flex-wrap items-center gap-1 bg-white px-4 py-2 text-sm text-slate-600">
-          <strong className="mr-auto">预览</strong>
-          {ready && (
+          <div className="mr-auto flex rounded-xl bg-slate-100 p-1">
+            {["预览", "代码", "Terminal"].map((label) => (
+              <button
+                className="rounded-lg px-3 py-1.5 aria-pressed:text-violet-700 aria-pressed:bg-white aria-pressed:shadow-sm"
+                aria-pressed={label === tab}
+                key={label}
+                onClick={() => setTab(label)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === "预览" && ready && (
             <>
               <span className="text-emerald-700 mr-3">已就绪</span>
               {devices.map(([label, Icon, size]) => (
@@ -110,9 +133,15 @@ export default function Workbench({ demo }: { demo: Demo }) {
             </>
           )}
         </div>
-        <div className="flex-1 min-h-0 p-3">
+        {tab === "代码" && (
+          <Suspense fallback="加载源码…">
+            <Code path={session.path} version={Math.max(change, done)} />
+          </Suspense>
+        )}
+        {tab === "Terminal" && <Terminal session={session} />}
+        <div hidden={tab !== "预览"} className="flex-1 min-h-0 p-3">
           {ready ? (
-            <Preview key={version} id={demo.id} width={width} />
+            <Preview key={version + "-" + done} id={demo.id} width={width} />
           ) : demo.status === "failed" ? (
             <p role="alert">应用启动失败，请检查运行配置与就绪路径。</p>
           ) : (

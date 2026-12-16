@@ -32,3 +32,13 @@ test("编辑示例、创建和重新打开作品，只有原浏览器能管理",
   await expect(visitor.getByText("本周午餐")).toHaveCount(0);
   await visitor.close();
 });
+
+test("首次任务未提交时可以从工作台重试", async ({ page }) => {
+  await page.route("**/api/demos/*/tasks", (route) =>
+    route.request().method() === "POST" ? route.abort() : route.continue(),
+  );
+  await page.goto("/");
+  await page.getByLabel("描述你的想法").fill("hello");
+  await page.getByRole("button", { name: "创建 Demo" }).click();
+  await expect(page.getByRole("button", { name: "开始生成" })).toBeVisible();
+});

@@ -58,6 +58,10 @@ function Home() {
         method: "POST",
         body: JSON.stringify({ prompt }),
       });
+      await api("/api/demos/" + demo.id + "/tasks", {
+        method: "POST",
+        body: JSON.stringify({ prompt: demo.prompt, requestId: "initial" }),
+      }).catch(() => {});
       location.assign("/demo/" + demo.id);
     } catch (e) {
       setError((e as Error).message);
@@ -248,7 +252,7 @@ function Editor({ id }: { id: string }) {
           ))}
       </header>
       {error && <p role="alert">{error}</p>}
-      {demo && <Workbench demo={demo} />}
+      {demo && <Workbench demo={demo} onUpdate={setDemo} />}
     </>
   );
 }
