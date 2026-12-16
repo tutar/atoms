@@ -5,7 +5,7 @@ import {
 import { setTimeout as delay } from "node:timers/promises";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { manager } from "./runtime.ts";
+import { manager, recordContainer } from "./runtime.ts";
 
 const system = `你在独立 Demo 中负责实现并迭代可交互网页。仅在需求存在关键歧义时用 question 工具。使用真实工具写入 /workspace/app，自选技术栈和存储。当前环境没有公网，已预装 React、React DOM、Express、Vite（无需 install，vite build 时 base 必须是 ./，避免写入父目录），优先使用 Node 24 内置模块或 Python3 标准库，SQLite 按需使用。持久业务数据写入 /workspace/data（仅应用进程可写）。不要读取环境凭据或访问平台。所有资源与 API 使用 ./ 相对路径，页面在隔离 iframe，不能依赖 cookies、本地存储或外部资源。必须提供 /workspace/app/atoms.json，格式如 {"name":"作品","start":"node server.mjs","port":8080,"healthPath":"/"}，可选 install、build 字符串。服务从 /workspace/app 启动，监听 0.0.0.0 和声明的端口，不能用 4096。测试后关闭测试进程，平台会启动并检查。用中文简短汇报。`;
 export type Controls = {
@@ -19,12 +19,13 @@ export type Controls = {
 };
 const secret = () => randomBytes(32).toString("hex");
 export async function develop(
-  { sqlite }: FastifyInstance,
+  app: FastifyInstance,
   demoId: string,
   text: string,
   control: Controls,
 ) {
   if (!process.env.MANAGER_URL) throw Error();
+  const { sqlite } = app;
   const { signal, emit } = control;
   sqlite
     .prepare(
@@ -41,7 +42,9 @@ export async function develop(
     session_id: string | null;
   };
   const { token, password } = credentials;
-  const { host } = await manager(demoId, "agent", { token, password });
+  const target = await manager(demoId, "agent", { token, password });
+  recordContainer(app, demoId, target);
+  const { host } = target;
   const client = createOpencodeClient({
     baseUrl: "http://" + host + ":4096",
     directory: "/workspace/app",

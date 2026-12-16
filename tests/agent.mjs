@@ -53,10 +53,13 @@ if (process.env.TASK_TOKEN_BUDGET === "1000") {
   const done = await until("succeeded");
   assert.ok(done.inputTokens >= 30 && done.outputTokens >= 15);
   assert.equal(await api("/runtime/" + id + "/"), "Hello Blue");
+  await api("/api/demos/" + id + "/restart", {}, 204);
+  assert.equal(await api("/runtime/" + id + "/"), "Hello Blue");
   await api(url, { prompt: "green" }, 202);
   await until("succeeded");
   assert.equal(await api("/runtime/" + id + "/"), "Hello Green");
   const third = await api(url, { prompt: "pause" }, 202);
+  await api("/api/demos/" + id + "/stop", {}, 409);
   await until("waiting_input");
   await api("/api/tasks/" + third.id + "/cancel", {});
   await until("cancelled");

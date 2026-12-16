@@ -1,13 +1,13 @@
+import { cleanupFixtures, createFixtureDemo } from "./fixture";
 import { test, expect, type Page } from "@playwright/test";
+test.afterEach(cleanupFixtures);
 test.skip(
   process.env.ATOMS_FIXTURES !== "1" || !process.env.TEST_URL,
   "需要启用 ATOMS_FIXTURES 的 Compose 环境",
 );
 async function openFixture(page: Page, fixture: string) {
   await page.request.get("/api/demos");
-  const { id } = await (
-    await page.request.post("/api/demos", { data: { prompt: "固定示例" } })
-  ).json();
+  const id = await createFixtureDemo(page, "固定示例");
   const response = await page.request.post("/api/demos/" + id + "/fixture", {
     data: { fixture },
   });
