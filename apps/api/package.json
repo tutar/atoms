@@ -1,0 +1,15 @@
+{
+  "name": "@atoms/api",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@atoms/shared": "workspace:*",
+    "@atoms/database": "workspace:*",
+    "fastify": "^5",
+    "@fastify/cookie": "^11",
+    "tsx": "^4.20"
+  },
+  "scripts": {
+    "start": "tsx src/server.ts"
+  }
+}

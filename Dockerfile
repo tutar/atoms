@@ -1,0 +1,27 @@
+FROM node:24-bookworm-slim AS workspace
+WORKDIR /atoms
+RUN npm install -g pnpm@10.34.10
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY packages/database/package.json packages/database/
+COPY packages/shared/package.json packages/shared/
+RUN pnpm install --frozen-lockfile
+COPY packages/shared/src packages/shared/src
+
+FROM workspace AS api
+COPY packages/database/src packages/database/src
+COPY apps/api/src apps/api/src
+ENV API_HOST=0.0.0.0 DB_PATH=/data/atoms.sqlite
+RUN mkdir /data && chown node /data
+USER node
+CMD ["node","--import","tsx","apps/api/src/server.ts"]
+
+FROM workspace AS frontend
+COPY apps/web/index.html apps/web/vite.config.ts apps/web/
+COPY apps/web/src apps/web/src
+RUN pnpm build
+
+FROM caddy:2-alpine AS web
+COPY docker/caddy/Caddyfile /etc/caddy/Caddyfile
+COPY --from=frontend /atoms/apps/web/dist /srv

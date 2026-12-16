@@ -1,0 +1,17 @@
+services:
+  api:
+    build:
+      context: .
+      target: api
+    volumes:
+      - platform:/data
+  web:
+    build:
+      context: .
+      target: web
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${PORT:-8080}:80"
+volumes:
+  platform:

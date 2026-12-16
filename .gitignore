@@ -1,3 +1,11 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+*.sqlite*
+test-results/
+playwright-report/
 .agents
 .claude
 题目.md

@@ -1,0 +1,183 @@
+@import "tailwindcss";
+body {
+  font-family: Inter, system-ui, sans-serif;
+  color: #222334;
+}
+button {
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+[role="alert"] {
+  color: #ac3045;
+  text-align: center;
+  margin: 1rem;
+}
+.home {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 18% 24%, #e1eeffad, transparent 39%),
+    radial-gradient(ellipse at 85% 23%, #f4dcff9c, transparent 39%),
+    linear-gradient(#f8f8ff, white 72%);
+}
+.home header {
+  padding: 26px clamp(20px, 5vw, 76px);
+}
+.hero {
+  text-align: center;
+  padding: clamp(48px, 9vh, 114px) 18px clamp(65px, 10vh, 126px);
+}
+.hero h1 {
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  font-size: clamp(34px, 5vw, 56px);
+  line-height: 1.28;
+}
+.hero h1 span {
+  color: #6746da;
+}
+.hero > p:not([role]) {
+  color: #666780;
+  margin: 14px 0 32px;
+  font-size: clamp(14px, 2vw, 17px);
+}
+.composer {
+  background: white;
+  border: 1px solid #d5ccef;
+  border-radius: 23px;
+  box-shadow:
+    0 16px 50px #6041a512,
+    0 3px 10px #38178108;
+  max-width: 750px;
+  margin: auto;
+  padding: 22px 21px 16px;
+}
+.composer:focus-within {
+  border-color: #977bef;
+  box-shadow:
+    0 0 0 4px #9f84ff21,
+    0 14px 44px #6041a518;
+}
+.composer textarea {
+  display: block;
+  outline: none;
+  width: 100%;
+  resize: none;
+  height: 106px;
+  font-size: 17px;
+  line-height: 1.65;
+}
+.primary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #6446d8;
+  color: white;
+  border-radius: 13px;
+  padding: 11px 17px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.primary:enabled:hover {
+  background: #5031c5;
+}
+.examples {
+  margin-top: 22px;
+}
+.examples button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #e0dff0;
+  background: #ffffffb8;
+  padding: 8px 14px;
+  border-radius: 30px;
+  color: #565571;
+  font-size: 14px;
+}
+.examples button:hover,
+.card:hover {
+  color: #6641d9;
+  border-color: #b59df7;
+}
+.examples svg {
+  color: #7653d8;
+}
+.examples button:first-child svg {
+  color: #ce6331;
+}
+.examples button:last-child svg {
+  color: #148b80;
+}
+.recent {
+  width: min(1020px, 90%);
+  margin: auto;
+  padding-bottom: 50px;
+}
+.empty {
+  margin-top: 23px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #73758c;
+  border: 1px dashed #d9daea;
+  background: #f9f9fc;
+  border-radius: 17px;
+  font-size: 14px;
+  padding: 42px 15px;
+}
+.card {
+  min-width: 0;
+  border-radius: 18px;
+  border: 1px solid #e3e3ee;
+  padding: 10px 10px 14px;
+  background: white;
+}
+.card h3,
+.card time {
+  margin-left: 6px;
+}
+.cover {
+  display: grid;
+  place-items: center;
+  height: 146px;
+  border-radius: 11px;
+  background:
+    radial-gradient(circle at 75% 122%, #c4b6ff 27%, transparent 27.5%),
+    radial-gradient(circle at 10% -5%, #eae3ff 30%, transparent 30.5%),
+    linear-gradient(135deg, #c4ceff, #f5e5ff);
+  color: #5233b6;
+}
+.editor-header {
+  height: 64px;
+  padding: 0 20px;
+  border-bottom: 1px solid #e4e5ed;
+}
+.editor-header button:not(.primary):hover,
+.editor-header a:hover {
+  color: #6241cc;
+}
+@media (max-width: 480px) {
+  .examples button {
+    padding: 7px 9px;
+    font-size: 13px;
+    gap: 5px;
+  }
+  .empty {
+    flex-direction: column;
+    text-align: center;
+  }
+  .hero {
+    padding-inline: 12px;
+  }
+  .composer {
+    padding: 17px;
+  }
+  .composer textarea {
+    font-size: 16px;
+  }
+}
