@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import Docker from "dockerode";
 import Fastify from "fastify";
 
@@ -75,6 +76,7 @@ async function command(
   User = "node",
   detached = false,
   env: string[] = [],
+  limit = 16384,
 ) {
   const task = await container.exec({
     Cmd,
@@ -87,7 +89,8 @@ async function command(
   const stream = await task.start({ Detach: detached, Tty: true });
   if (detached) return "";
   let result = "";
-  for await (const chunk of stream) if (result.length < 16384) result += chunk;
+  stream.setEncoding("utf8");
+  for await (const chunk of stream) if (result.length < limit) result += chunk;
   if ((await task.inspect()).ExitCode !== 0) throw Error("command failed");
   return result;
 }
@@ -210,6 +213,32 @@ async function agent(id: string, token: string, password: string) {
   );
   return target;
 }
+const reader = readFileSync(new URL("./files.py", import.meta.url), "utf8");
+manager.post<{ Params: { id: string }; Body: { path?: string } }>(
+  "/:id/files",
+  async (req, reply) => {
+    const { id } = req.params;
+    if (!/^[a-f0-9-]{36}$/.test(id)) return reply.code(400).send();
+    const container = docker.getContainer(project + "-demo-" + id);
+    const output = await command(
+      container,
+      [
+        "timeout",
+        "5",
+        "/usr/bin/python3",
+        "-I",
+        "-c",
+        reader,
+        req.body.path ?? "",
+      ],
+      "node",
+      false,
+      [],
+      2 ** 21,
+    );
+    return { data: JSON.parse(output) };
+  },
+);
 const pending = new Map<string, Promise<unknown>>();
 manager.post<{
   Params: { id: string; action: string };

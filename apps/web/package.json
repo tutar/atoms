@@ -4,19 +4,20 @@
   "type": "module",
   "dependencies": {
     "@atoms/shared": "workspace:*",
+    "highlight.js": "^11.13.0",
+    "lucide-react": "^0.550",
     "react": "^19",
-    "react-dom": "^19",
-    "lucide-react": "^0.550"
+    "react-dom": "^19"
   },
   "scripts": {
     "build": "vite build",
     "dev": "vite"
   },
   "devDependencies": {
-    "vite": "^7",
+    "@tailwindcss/vite": "^4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@tailwindcss/vite": "^4",
-    "tailwindcss": "^4"
+    "tailwindcss": "^4",
+    "vite": "^7"
   }
 }
