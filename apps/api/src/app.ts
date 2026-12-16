@@ -1,4 +1,5 @@
 import { taskRoutes, type TaskServices } from "./tasks.ts";
+import { inspectionRoutes } from "./inspection.ts";
 import { runtimeRoutes } from "./runtime.ts";
 import Fastify, { type FastifyRequest, type FastifyReply } from "fastify";
 import cookie from "@fastify/cookie";
@@ -133,5 +134,6 @@ export function buildApp({
   );
   runtimeRoutes(app);
   taskRoutes(app, services);
+  inspectionRoutes(app);
   return app;
 }

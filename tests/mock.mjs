@@ -30,7 +30,13 @@ const steps = [
     },
   ],
   ["edit", { filePath, oldString: "Blue", newString: "Green" }],
-  ["bash", { command: "cat index.html", description: "Confirm text" }],
+  [
+    "bash",
+    {
+      command: "cat index.html && echo Bearer mock-secret",
+      description: "Confirm text",
+    },
+  ],
 ];
 
 const mock = createServer(async (req, res) => {
