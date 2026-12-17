@@ -190,15 +190,22 @@ function Editor({ id }: { id: string }) {
   const [name, setName] = useState<string>();
   const [error, setError] = useState("");
   const path = "/api/demos/" + id;
+  async function recoverLaunch(message: string) {
+    const current = await api<Demo>(path).catch(() => undefined);
+    if (current) setDemo(current);
+    // Only the Demo launch error is already explained in the conversation.
+    if (
+      current?.status === "failed" &&
+      (message === "应用未通过 HTTP 就绪检查" ||
+        message.startsWith("运行环境启动失败，"))
+    )
+      return;
+    setError(message);
+  }
   useEffect(() => {
     api<Demo>(path + "/wake", { method: "POST" })
       .then(setDemo)
-      .catch((e) => {
-        setError(e.message);
-        void api<Demo>(path)
-          .then(setDemo)
-          .catch(() => {});
-      });
+      .catch((e) => recoverLaunch(e.message));
   }, [path]);
   const [busy, setBusy] = useState(false);
   async function manage(action: "stop" | "restart" | "delete") {
@@ -224,7 +231,8 @@ function Editor({ id }: { id: string }) {
       if (action === "restart") location.reload();
       else setDemo(await api<Demo>(path));
     } catch (e) {
-      setError((e as Error).message);
+      if (action === "restart") await recoverLaunch((e as Error).message);
+      else setError((e as Error).message);
     } finally {
       setBusy(false);
     }

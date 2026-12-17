@@ -2,7 +2,7 @@ import { AnnotationEditor } from "./AnnotationEditor";
 import { Conversation, Terminal, useSession } from "./Session";
 import { lazy, Suspense } from "react";
 const Code = lazy(() => import("./Code"));
-import type { Demo } from "@atoms/shared";
+import { isTerminal, type Demo } from "@atoms/shared";
 import { Picker, type Attachment, type Mode } from "./Picker";
 import { useState, useCallback } from "react";
 import {
@@ -73,12 +73,15 @@ export default function Workbench({
   const [width, setWidth] = useState(0);
   const [version, refresh] = useState(0);
   const ready = demo.status === "ready";
+  const latest = session.tasks?.at(-1);
+  const pending = !session.tasks || (latest && !isTerminal(latest.status));
   function resize(value: number) {
     setSplit(Math.min(62, Math.max(22, Math.round(value))));
   }
   return (
     <main className="flex flex-col md:flex-row h-[calc(100dvh-64px)]">
       <section
+        aria-label="开发会话"
         className="flex flex-col min-h-0 max-md:!w-full max-md:h-[46%]"
         style={{ width: split + "%" }}
       >
@@ -234,14 +237,29 @@ export default function Workbench({
                 <Picker key={mode + "-" + width} mode={mode} finish={finish} />
               )}
             </div>
-          ) : demo.status === "failed" ? (
-            <p role="alert">应用启动失败，请检查运行配置与就绪路径。</p>
           ) : (
-            <p className="grid place-items-center h-full text-slate-500 text-sm">
-              {demo.status === "starting"
-                ? "正在启动…"
-                : "作品启动后将在这里显示"}
-            </p>
+            <div
+              role="status"
+              className="flex flex-col gap-3 items-center justify-center h-full text-slate-500 text-sm text-center"
+            >
+              <Monitor size={28} className="text-slate-400" />
+              {latest?.status === "repairing" ? (
+                <p>正在修复此 Demo，修复后将自动更新预览</p>
+              ) : demo.status === "failed" && !pending ? (
+                <div>
+                  <p className="font-medium text-slate-700">
+                    暂时无法预览此 Demo
+                  </p>
+                  <p className="mt-1 text-xs">请在开发会话中查看详情</p>
+                </div>
+              ) : (
+                <p>
+                  {demo.status === "starting"
+                    ? "正在启动此 Demo…"
+                    : "作品启动后将在这里显示"}
+                </p>
+              )}
+            </div>
           )}
         </div>
       </section>

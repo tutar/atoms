@@ -244,10 +244,12 @@ export function Conversation({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const history = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const startupFailed = demo.status === "failed" && !!tasks && !active;
   useEffect(() => {
     if (history.current)
       history.current.scrollTop = history.current.scrollHeight;
-  }, [tasks?.length, latest?.status, entries.length]);
+  }, [tasks?.length, latest?.status, entries.length, startupFailed]);
   async function send(url: string, body: object) {
     setBusy(true);
     setError("");
@@ -323,7 +325,15 @@ export function Conversation({
                 </details>
               )}
               {events.slice(1).map((e) =>
-                e.type === "message" || e.type === "error" ? (
+                e.type === "error" &&
+                e.content.text?.startsWith("启动失败，") ? (
+                  <details key={e.seq} className="text-xs text-slate-500">
+                    <summary className="cursor-pointer">
+                      Demo 启动检查记录
+                    </summary>
+                    <p className="mt-1">{e.content.text}</p>
+                  </details>
+                ) : e.type === "message" || e.type === "error" ? (
                   <p
                     key={e.seq}
                     className={
@@ -356,6 +366,30 @@ export function Conversation({
             </article>
           );
         })}
+        {startupFailed && (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-200 bg-amber-50 p-3 mb-3 text-amber-950"
+          >
+            <strong>此 Demo 未能启动</strong>
+            <p className="mt-1">
+              代码已保留。你可以追加需求，让开发助手检查启动配置。
+            </p>
+            <button
+              type="button"
+              className="mt-2 font-medium text-violet-700 hover:underline"
+              onClick={() => {
+                if (!prompt.trim())
+                  setPrompt(
+                    "请检查并修复此 Demo 的启动问题，确认启动命令、监听端口和就绪路径正确，并重新验证预览。",
+                  );
+                composer.current?.focus();
+              }}
+            >
+              {prompt.trim() ? "继续编辑需求" : "填写修复请求"}
+            </button>
+          </div>
+        )}
       </div>
       {(session.error || error) && <p role="alert">{session.error || error}</p>}
       <form
@@ -423,6 +457,7 @@ export function Conversation({
           </div>
         )}
         <textarea
+          ref={composer}
           className="block outline-none resize-none w-full text-sm"
           rows={2}
           maxLength={8000}

@@ -53,6 +53,17 @@ test("SQLite 计数跨进程启动保留", async ({ page }) => {
 });
 test("未通过就绪检查时显示失败", async ({ page }) => {
   await openFixture(page, "broken");
-  await expect(page.getByRole("alert")).toContainText("启动失败");
+  await expect(page.getByRole("region", { name: "开发会话" })).toContainText(
+    "此 Demo 未能启动",
+  );
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.locator("iframe")).toHaveCount(0);
+  const restarted = page.waitForResponse((r) => r.url().endsWith("/restart"));
+  await page.getByRole("button", { name: "重启运行环境" }).click();
+  expect((await restarted).ok()).toBe(false);
+  await expect(
+    page.getByRole("button", { name: "重启运行环境" }),
+  ).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText("此 Demo 未能启动")).toHaveCount(1);
 });
