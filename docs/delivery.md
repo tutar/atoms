@@ -23,7 +23,17 @@
 - **网络与凭证。** 每个 Demo 使用独立的内部网络，平台 API 接入该网络提供模型网关。容器不能直接访问公网，使用镜像预装的依赖。上游模型密钥留在平台，开发与运行调用分别授权和计量。
 - **浏览器与权限。** 工作台和分享页通过沙箱 iframe 展示 Demo，内容安全策略（CSP）限制资源加载。管理接口另行校验匿名创建者身份，分享链接只提供体验权限。
 
+### 生产部署何时引入 Kubernetes
+
+在单机容量充足、可以接受维护期间短暂停机的场景下，继续使用 Docker Compose 能降低运维成本。当并发 Demo 超出单机容量，或需要在节点故障后把作品调度到其他机器时，再评估 [Kubernetes（K8s）](https://kubernetes.io/zh-cn/docs/concepts/overview/)。
+
+迁移的重点是让 Demo 能换一台机器继续运行。建议保留工作台、分享链接和 `atoms.json`，在容器管理服务中增加 Kubernetes 适配。每个 Demo 按需创建独立 Pod，用集群内部 Service 提供访问地址，通过支持跨节点重新挂载的[持久卷](https://kubernetes.io/zh-cn/docs/concepts/storage/persistent-volumes/)保存工作空间和会话。平台 API 扩展到多副本前，还要共享任务状态，保证同一 Demo 同时只有一个实例执行生成任务。
+
+可用午餐投票 Demo 验收迁移效果。模拟节点故障后，检查原分享链接能否恢复访问、票数是否保留、开发会话能否接续，并记录恢复耗时。
+
 ### 何时升级到 MicroVM
+
+Kubernetes 负责把工作负载调度到合适的节点，MicroVM 用于加强不同 Demo 之间的执行隔离。两项决策可以独立推进。
 
 [Docker 容器共享宿主机内核](https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-a-container/)，容器管理服务也持有高权限。当前方案面向可信单机试用。若要允许互不信任的用户运行生成代码，应在开放前评估每个 Demo 独占一台轻量虚拟机（MicroVM），例如基于 Linux KVM 的 [Firecracker](https://github.com/firecracker-microvm/firecracker)。
 
